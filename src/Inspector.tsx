@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { COLORS, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
-import { prepareImage, saveImage } from './storage';
+import { loadImageMeta, storeImageFile, type ImageMeta } from './storage';
 import { useImageUrl } from './useImageUrl';
 
 type Props = {
@@ -33,9 +33,36 @@ function TagsInput({ value, onChange }: { value: string[]; onChange: (v: string[
 
 function ImageInput({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const url = useImageUrl(value || undefined);
+  const [meta, setMeta] = useState<ImageMeta>();
+  const [natural, setNatural] = useState<{ w: number; h: number }>();
+  useEffect(() => {
+    let alive = true;
+    setMeta(undefined);
+    setNatural(undefined);
+    if (value) loadImageMeta(value).then((m) => alive && setMeta(m));
+    return () => {
+      alive = false;
+    };
+  }, [value]);
+  const w = meta?.width ?? natural?.w;
+  const h = meta?.height ?? natural?.h;
+  const reduced = meta && (meta.origWidth !== meta.width || meta.origHeight !== meta.height);
   return (
     <div className="img-input">
-      {url && <img src={url} alt="" />}
+      {url && (
+        <img src={url} alt="" onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+      )}
+      {w && h ? (
+        <div className="img-res">
+          {w} × {h} px
+          {reduced && (
+            <span>
+              {' '}
+              · original {meta.origWidth} × {meta.origHeight} px
+            </span>
+          )}
+        </div>
+      ) : null}
       <label className="btn small">
         {value ? 'Cambiar imagen' : 'Elegir imagen'}
         <input
@@ -46,7 +73,7 @@ function ImageInput({ value, onChange }: { value: string; onChange: (id: string)
             const file = e.target.files?.[0];
             if (!file) return;
             const id = uid('i_');
-            await saveImage(id, await prepareImage(file));
+            await storeImageFile(id, file);
             onChange(id);
           }}
         />

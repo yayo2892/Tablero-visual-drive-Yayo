@@ -22,11 +22,11 @@ import {
   dataUrlToBlob,
   loadBoard,
   loadImage,
-  prepareImage,
   pruneImages,
   requestPersistence,
   saveBoard,
   saveImage,
+  storeImageFile,
 } from './storage';
 
 const nodeTypes = { board: BoardNodeView };
@@ -181,7 +181,7 @@ function Board({ initial }: { initial: BoardFile }) {
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue;
       const id = uid('i_');
-      await saveImage(id, await prepareImage(file));
+      await storeImageFile(id, file);
       addNode('image', id, position ? { x: position.x + i * 30, y: position.y + i * 30 } : undefined);
       i++;
     }
