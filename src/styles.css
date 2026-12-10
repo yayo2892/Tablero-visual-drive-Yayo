@@ -172,3 +172,4 @@ body {
   background: #3b82f6; color: #fff; font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
 }
 .react-flow__node.drop-source { opacity: 0.55; }
+.img-res { font-size: 13px; color: #6b7280; }

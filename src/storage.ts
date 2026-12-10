@@ -25,7 +25,9 @@ export async function loadImage(id: string): Promise<Blob | undefined> {
 /** Borra imágenes que ya no usa ninguna tarjeta. */
 export async function pruneImages(usedIds: Set<string>): Promise<void> {
   for (const k of await keys()) {
-    if (typeof k === 'string' && k.startsWith(IMG_PREFIX) && !usedIds.has(k.slice(IMG_PREFIX.length))) {
+    if (typeof k !== 'string') continue;
+    const prefix = k.startsWith(IMG_PREFIX) ? IMG_PREFIX : k.startsWith(META_PREFIX) ? META_PREFIX : undefined;
+    if (prefix && !usedIds.has(k.slice(prefix.length))) {
       await del(k);
     }
   }
@@ -38,6 +40,35 @@ export async function requestPersistence(): Promise<void> {
   } catch {
     /* no disponible */
   }
+}
+
+export type ImageMeta = { width: number; height: number; origWidth: number; origHeight: number };
+const META_PREFIX = 'imgmeta:';
+
+export async function loadImageMeta(id: string): Promise<ImageMeta | undefined> {
+  return get<ImageMeta>(META_PREFIX + id);
+}
+
+/** Prepara y guarda una imagen; recuerda su resolución original. */
+export async function storeImageFile(id: string, file: Blob): Promise<void> {
+  let orig: { w: number; h: number } | undefined;
+  try {
+    const bmp = await createImageBitmap(file);
+    orig = { w: bmp.width, h: bmp.height };
+    bmp.close();
+  } catch {
+    /* formato que el navegador no sabe medir */
+  }
+  const blob = await prepareImage(file);
+  await saveImage(id, blob);
+  if (!orig) return;
+  let size = orig;
+  if (blob !== file) {
+    const bmp = await createImageBitmap(blob);
+    size = { w: bmp.width, h: bmp.height };
+    bmp.close();
+  }
+  await set(META_PREFIX + id, { width: size.w, height: size.h, origWidth: orig.w, origHeight: orig.h } satisfies ImageMeta);
 }
 
 /** Reduce fotos grandes para que el tablero no pese demasiado. */
