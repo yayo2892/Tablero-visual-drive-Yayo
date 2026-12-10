@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { COLORS, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
 import { loadImageMeta, storeImageFile, type ImageMeta } from './storage';
 import { useImageUrl } from './useImageUrl';
+import { kindLabel, openLink } from './google/drive';
 
 type Props = {
   node?: BoardNode;
@@ -100,6 +101,54 @@ function FieldEditor({ field, onChange }: { field: Field; onChange: (f: Field) =
   }
 }
 
+const kindTitle = (k: CardData['kind']) =>
+  k === 'note' ? 'Nota' : k === 'image' ? 'Imagen' : k === 'drive' ? 'Archivo de Drive' : 'Tarjeta';
+
+function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Partial<CardData>) => void }) {
+  const info = data.drive!;
+  const setCover = (coverImageId?: string) => onChange({ drive: { ...info, coverImageId } });
+  return (
+    <div className="field">
+      <span>Archivo</span>
+      <div className="drive-insp">
+        <strong>{info.name}</strong>
+        <div className="img-res">
+          {kindLabel(info.mimeType)}
+          {info.status === 'trashed' ? ' · en la papelera' : info.status === 'missing' ? ' · ya no está en Drive' : ''}
+        </div>
+        {info.status === 'ok' && (
+          <a className="btn small" href={openLink(info)} target="_blank" rel="noreferrer">
+            Abrir en Drive ↗
+          </a>
+        )}
+      </div>
+      <span>Portada propia</span>
+      <div className="row">
+        <label className="btn small">
+          {info.coverImageId ? 'Cambiar portada' : 'Elegir imagen'}
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const id = uid('i_');
+              await storeImageFile(id, file);
+              setCover(id);
+            }}
+          />
+        </label>
+        {info.coverImageId && (
+          <button className="btn small" onClick={() => setCover(undefined)}>
+            Usar la miniatura de Drive
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Header({ title, minimized, onToggleMinimized, onClose }: { title: string } & Pick<Props, 'minimized' | 'onToggleMinimized' | 'onClose'>) {
   return (
     <header>
@@ -117,7 +166,7 @@ function Header({ title, minimized, onToggleMinimized, onClose }: { title: strin
 export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelete, onClose, minimized, onToggleMinimized }: Props) {
   const headerProps = { minimized, onToggleMinimized, onClose };
   if (minimized && (edge || node)) {
-    const t = edge ? 'Flecha' : node!.data.kind === 'note' ? 'Nota' : node!.data.kind === 'image' ? 'Imagen' : 'Tarjeta';
+    const t = edge ? 'Flecha' : kindTitle(node!.data.kind);
     return (
       <aside className="inspector minimized">
         <Header title={t} {...headerProps} />
@@ -148,7 +197,8 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
     [fields[i], fields[j]] = [fields[j], fields[i]];
     update({ fields });
   };
-  const title = data.kind === 'note' ? 'Nota' : data.kind === 'image' ? 'Imagen' : 'Tarjeta';
+  const title = kindTitle(data.kind);
+  const editable = data.kind === 'card' || data.kind === 'drive';
 
   return (
     <aside className="inspector" key={node.id}>
@@ -166,10 +216,12 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
         ))}
       </div>
 
+      {data.drive && <DriveSection data={data} onChange={update} />}
+
       {data.fields.map((f, i) => (
         <div className="field" key={f.id}>
           <div className="field-head">
-            {data.kind === 'card' ? (
+            {editable ? (
               <input
                 className="field-label"
                 value={f.label}
@@ -179,7 +231,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
             ) : (
               <span>{f.label}</span>
             )}
-            {data.kind === 'card' && (
+            {editable && (
               <span className="field-tools">
                 <button className="icon-btn" onClick={() => moveField(i, -1)} aria-label="Subir">↑</button>
                 <button className="icon-btn" onClick={() => moveField(i, 1)} aria-label="Bajar">↓</button>
@@ -191,7 +243,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
         </div>
       ))}
 
-      {data.kind === 'card' && (
+      {editable && (
         <div className="add-field">
           <span>Agregar campo:</span>
           {(Object.keys(FIELD_LABELS) as FieldType[]).map((t) => (
