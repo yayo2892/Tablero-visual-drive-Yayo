@@ -173,3 +173,8 @@ body {
 }
 .react-flow__node.drop-source { opacity: 0.55; }
 .img-res { font-size: 13px; color: #6b7280; }
+.header-tools { display: flex; gap: 2px; }
+.inspector.minimized { bottom: auto; overflow: visible; padding: 8px 10px 8px 14px; }
+@media (max-width: 640px) {
+  .inspector.minimized { top: auto; bottom: 0; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); }
+}
