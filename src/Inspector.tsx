@@ -1,0 +1,162 @@
+import { useState } from 'react';
+import { COLORS, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
+import { prepareImage, saveImage } from './storage';
+import { useImageUrl } from './useImageUrl';
+
+type Props = {
+  node?: BoardNode;
+  edge?: BoardEdge;
+  onNodeData: (id: string, data: CardData) => void;
+  onEdgeLabel: (id: string, label: string) => void;
+  onDelete: () => void;
+  onClose: () => void;
+};
+
+function TagsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  return (
+    <input
+      value={text}
+      placeholder="separadas por comas"
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(
+          e.target.value
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
+        );
+      }}
+    />
+  );
+}
+
+function ImageInput({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const url = useImageUrl(value || undefined);
+  return (
+    <div className="img-input">
+      {url && <img src={url} alt="" />}
+      <label className="btn small">
+        {value ? 'Cambiar imagen' : 'Elegir imagen'}
+        <input
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const id = uid('i_');
+            await saveImage(id, await prepareImage(file));
+            onChange(id);
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
+function FieldEditor({ field, onChange }: { field: Field; onChange: (f: Field) => void }) {
+  const set = (value: Field['value']) => onChange({ ...field, value });
+  switch (field.type) {
+    case 'text':
+      return <input value={field.value as string} onChange={(e) => set(e.target.value)} />;
+    case 'longtext':
+      return <textarea rows={5} value={field.value as string} onChange={(e) => set(e.target.value)} />;
+    case 'link':
+      return <input type="url" placeholder="https://…" value={field.value as string} onChange={(e) => set(e.target.value)} />;
+    case 'tags':
+      return <TagsInput value={field.value as string[]} onChange={set} />;
+    case 'image':
+      return <ImageInput value={field.value as string} onChange={set} />;
+  }
+}
+
+export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelete, onClose }: Props) {
+  if (edge) {
+    return (
+      <aside className="inspector">
+        <header>
+          <strong>Flecha</strong>
+          <button className="icon-btn" onClick={onClose} aria-label="Cerrar">✕</button>
+        </header>
+        <label className="field">
+          <span>Texto de la flecha</span>
+          <input value={(edge.label as string) ?? ''} onChange={(e) => onEdgeLabel(edge.id, e.target.value)} />
+        </label>
+        <button className="btn danger" onClick={onDelete}>Borrar flecha</button>
+      </aside>
+    );
+  }
+  if (!node) return null;
+  const data = node.data;
+  const update = (patch: Partial<CardData>) => onNodeData(node.id, { ...data, ...patch });
+  const updateField = (f: Field) => update({ fields: data.fields.map((x) => (x.id === f.id ? f : x)) });
+  const removeField = (id: string) => update({ fields: data.fields.filter((x) => x.id !== id) });
+  const moveField = (i: number, d: -1 | 1) => {
+    const fields = [...data.fields];
+    const j = i + d;
+    if (j < 0 || j >= fields.length) return;
+    [fields[i], fields[j]] = [fields[j], fields[i]];
+    update({ fields });
+  };
+  const title = data.kind === 'note' ? 'Nota' : data.kind === 'image' ? 'Imagen' : 'Tarjeta';
+
+  return (
+    <aside className="inspector" key={node.id}>
+      <header>
+        <strong>{title}</strong>
+        <button className="icon-btn" onClick={onClose} aria-label="Cerrar">✕</button>
+      </header>
+
+      <div className="colors">
+        {COLORS.map((c) => (
+          <button
+            key={c}
+            className={`swatch${c === data.color ? ' on' : ''}`}
+            style={{ background: c }}
+            onClick={() => update({ color: c })}
+            aria-label={`Color ${c}`}
+          />
+        ))}
+      </div>
+
+      {data.fields.map((f, i) => (
+        <div className="field" key={f.id}>
+          <div className="field-head">
+            {data.kind === 'card' ? (
+              <input
+                className="field-label"
+                value={f.label}
+                onChange={(e) => updateField({ ...f, label: e.target.value })}
+                aria-label="Nombre del campo"
+              />
+            ) : (
+              <span>{f.label}</span>
+            )}
+            {data.kind === 'card' && (
+              <span className="field-tools">
+                <button className="icon-btn" onClick={() => moveField(i, -1)} aria-label="Subir">↑</button>
+                <button className="icon-btn" onClick={() => moveField(i, 1)} aria-label="Bajar">↓</button>
+                <button className="icon-btn" onClick={() => removeField(f.id)} aria-label="Quitar campo">✕</button>
+              </span>
+            )}
+          </div>
+          <FieldEditor field={f} onChange={updateField} />
+        </div>
+      ))}
+
+      {data.kind === 'card' && (
+        <div className="add-field">
+          <span>Agregar campo:</span>
+          {(Object.keys(FIELD_LABELS) as FieldType[]).map((t) => (
+            <button key={t} className="btn small" onClick={() => update({ fields: [...data.fields, newField(t)] })}>
+              {FIELD_LABELS[t]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <button className="btn danger" onClick={onDelete}>Borrar</button>
+    </aside>
+  );
+}

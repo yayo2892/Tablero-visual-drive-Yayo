@@ -1,0 +1,284 @@
+import {
+  addEdge,
+  Background,
+  ConnectionMode,
+  Controls,
+  MarkerType,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useNodesState,
+  useReactFlow,
+  type Connection,
+  type DefaultEdgeOptions,
+  type Viewport,
+} from '@xyflow/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import BoardNodeView from './BoardNodeView';
+import Inspector from './Inspector';
+import { DEFAULT_SIZE, newCardData, uid, type BoardEdge, type BoardFile, type BoardNode, type CardData, type CardKind } from './model';
+import {
+  blobToDataUrl,
+  dataUrlToBlob,
+  loadBoard,
+  loadImage,
+  prepareImage,
+  pruneImages,
+  requestPersistence,
+  saveBoard,
+  saveImage,
+} from './storage';
+
+const nodeTypes = { board: BoardNodeView };
+const defaultEdgeOptions: DefaultEdgeOptions = {
+  markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
+  interactionWidth: 28,
+};
+
+function welcomeBoard(): BoardFile {
+  const note = newCardData('note');
+  note.fields[0].value =
+    '¡Hola! Esto es una nota.\n\nTócala para editarla en el panel. Arrastra desde los puntos del borde hasta otra tarjeta para crear una flecha.';
+  const card = newCardData('card');
+  card.fields[0].value = 'Tarjeta con campos';
+  card.fields[1].value = 'Las tarjetas tienen campos: texto, imagen, enlace y etiquetas. Puedes agregar o quitar campos.';
+  card.fields[2].value = ['ejemplo'];
+  return {
+    version: 1,
+    nodes: [
+      { id: 'n_welcome', type: 'board', position: { x: 0, y: 0 }, data: note, ...DEFAULT_SIZE.note, height: 220 },
+      { id: 'n_card', type: 'board', position: { x: 320, y: 40 }, data: card, ...DEFAULT_SIZE.card },
+    ],
+    edges: [{ id: 'e_welcome', source: 'n_welcome', sourceHandle: 'Right', target: 'n_card', targetHandle: 'Left' }],
+  };
+}
+
+/** Quita el estado de la sesión (selección, arrastre) antes de guardar. */
+function clean(nodes: BoardNode[], edges: BoardEdge[], viewport?: Viewport): BoardFile {
+  return {
+    version: 1,
+    nodes: nodes.map(({ id, type, position, data, width, height }) => ({ id, type, position, data, width, height })),
+    edges: edges.map(({ id, source, target, sourceHandle, targetHandle, label }) => ({
+      id,
+      source,
+      target,
+      sourceHandle,
+      targetHandle,
+      ...(label ? { label } : {}),
+    })),
+    viewport,
+  };
+}
+
+function imageIds(nodes: BoardNode[]): Set<string> {
+  const ids = new Set<string>();
+  for (const n of nodes) for (const f of n.data.fields) if (f.type === 'image' && f.value) ids.add(f.value as string);
+  return ids;
+}
+
+function Board({ initial }: { initial: BoardFile }) {
+  const [nodes, setNodes, onNodesChange] = useNodesState<BoardNode>(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<BoardEdge>(initial.edges);
+  const viewport = useRef<Viewport | undefined>(initial.viewport);
+  const [saveTick, setSaveTick] = useState(0);
+  const [status, setStatus] = useState('');
+  const { screenToFlowPosition, deleteElements, setViewport, fitView } = useReactFlow<BoardNode, BoardEdge>();
+  const imageInput = useRef<HTMLInputElement>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+
+  // Guardado automático (medio segundo después del último cambio).
+  useEffect(() => {
+    const t = setTimeout(() => {
+      saveBoard(clean(nodes, edges, viewport.current)).catch(() => setStatus('No se pudo guardar'));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [nodes, edges, saveTick]);
+
+  const selectedNodes = useMemo(() => nodes.filter((n) => n.selected), [nodes]);
+  const selectedEdges = useMemo(() => edges.filter((e) => e.selected), [edges]);
+  const hasSelection = selectedNodes.length + selectedEdges.length > 0;
+  const inspectNode = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : undefined;
+  const inspectEdge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : undefined;
+
+  const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: uid('e_') }, es)), [setEdges]);
+
+  const centerPosition = () => {
+    const p = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    const jitter = () => Math.round((Math.random() - 0.5) * 60);
+    return { x: p.x - 110 + jitter(), y: p.y - 80 + jitter() };
+  };
+
+  const addNode = (kind: CardKind, imageId?: string, position = centerPosition()) => {
+    const node: BoardNode = {
+      id: uid('n_'),
+      type: 'board',
+      position,
+      data: newCardData(kind, imageId),
+      ...DEFAULT_SIZE[kind],
+      selected: true,
+    };
+    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), node]);
+    setEdges((es) => es.map((e) => ({ ...e, selected: false })));
+  };
+
+  const addImages = async (files: FileList | File[], position?: { x: number; y: number }) => {
+    let i = 0;
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) continue;
+      const id = uid('i_');
+      await saveImage(id, await prepareImage(file));
+      addNode('image', id, position ? { x: position.x + i * 30, y: position.y + i * 30 } : undefined);
+      i++;
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer.files.length) addImages(e.dataTransfer.files, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  };
+
+  const setNodeData = (id: string, data: CardData) =>
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data } : n)));
+  const setEdgeLabel = (id: string, label: string) =>
+    setEdges((es) => es.map((e) => (e.id === id ? { ...e, label } : e)));
+  const deleteSelected = () => deleteElements({ nodes: selectedNodes, edges: selectedEdges });
+  const clearSelection = () => {
+    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)));
+  };
+
+  const exportBoard = async () => {
+    const board = clean(nodes, edges, viewport.current);
+    const images: Record<string, string> = {};
+    for (const id of imageIds(nodes)) {
+      const blob = await loadImage(id);
+      if (blob) images[id] = await blobToDataUrl(blob);
+    }
+    const blob = new Blob([JSON.stringify({ ...board, images })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `tablero-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const importBoard = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as BoardFile & { images?: Record<string, string> };
+      if (parsed.version !== 1 || !Array.isArray(parsed.nodes)) throw new Error();
+      if (!confirm('Esto reemplaza el tablero actual por el del archivo. ¿Continuar?')) return;
+      for (const [id, url] of Object.entries(parsed.images ?? {})) await saveImage(id, await dataUrlToBlob(url));
+      setNodes(parsed.nodes);
+      setEdges(parsed.edges ?? []);
+      if (parsed.viewport) setViewport(parsed.viewport);
+      else setTimeout(() => fitView(), 50);
+      setStatus('Tablero importado');
+    } catch {
+      setStatus('Ese archivo no es un tablero válido');
+    }
+  };
+
+  useEffect(() => {
+    if (!status) return;
+    const t = setTimeout(() => setStatus(''), 3000);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  return (
+    <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      <ReactFlow<BoardNode, BoardEdge>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        connectionMode={ConnectionMode.Loose}
+        defaultEdgeOptions={defaultEdgeOptions}
+        defaultViewport={initial.viewport}
+        fitView={!initial.viewport}
+        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+        onMoveEnd={(_, vp) => {
+          viewport.current = vp;
+          setSaveTick((t) => t + 1);
+        }}
+        deleteKeyCode={['Backspace', 'Delete']}
+        minZoom={0.1}
+        maxZoom={3}
+        connectionRadius={40}
+      >
+        <Background gap={24} />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+
+      <nav className="toolbar">
+        <button className="btn" onClick={() => addNode('note')}>＋ Nota</button>
+        <button className="btn" onClick={() => addNode('card')}>＋ Tarjeta</button>
+        <button className="btn" onClick={() => imageInput.current?.click()}>＋ Imagen</button>
+        {hasSelection && (
+          <button className="btn danger" onClick={deleteSelected}>Borrar</button>
+        )}
+        <span className="spacer" />
+        <button className="btn ghost" onClick={exportBoard} title="Descargar una copia del tablero">Exportar</button>
+        <button className="btn ghost" onClick={() => importInput.current?.click()} title="Cargar una copia del tablero">Importar</button>
+        <input
+          ref={imageInput}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) addImages(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={importInput}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) importBoard(f);
+            e.target.value = '';
+          }}
+        />
+      </nav>
+
+      {(inspectNode || inspectEdge) && (
+        <Inspector
+          node={inspectNode}
+          edge={inspectEdge}
+          onNodeData={setNodeData}
+          onEdgeLabel={setEdgeLabel}
+          onDelete={deleteSelected}
+          onClose={clearSelection}
+        />
+      )}
+
+      {status && <div className="toast">{status}</div>}
+    </div>
+  );
+}
+
+export default function App() {
+  const [initial, setInitial] = useState<BoardFile>();
+
+  useEffect(() => {
+    requestPersistence();
+    loadBoard()
+      .then((b) => {
+        const board = b ?? welcomeBoard();
+        setInitial(board);
+        pruneImages(imageIds(board.nodes)).catch(() => {});
+      })
+      .catch(() => setInitial(welcomeBoard()));
+  }, []);
+
+  if (!initial) return <div className="loading">Cargando…</div>;
+  return (
+    <ReactFlowProvider>
+      <Board initial={initial} />
+    </ReactFlowProvider>
+  );
+}
