@@ -82,6 +82,8 @@ function Board({ initial }: { initial: BoardFile }) {
   const viewport = useRef<Viewport | undefined>(initial.viewport);
   const [saveTick, setSaveTick] = useState(0);
   const [status, setStatus] = useState('');
+  // El panel minimizado se queda así aunque selecciones otra cosa.
+  const [panelMinimized, setPanelMinimized] = useState(false);
   const { screenToFlowPosition, deleteElements, setViewport, fitView } = useReactFlow<BoardNode, BoardEdge>();
   const imageInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
@@ -310,6 +312,8 @@ function Board({ initial }: { initial: BoardFile }) {
           onEdgeLabel={setEdgeLabel}
           onDelete={deleteSelected}
           onClose={clearSelection}
+          minimized={panelMinimized}
+          onToggleMinimized={() => setPanelMinimized((m) => !m)}
         />
       )}
 

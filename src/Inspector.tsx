@@ -10,6 +10,8 @@ type Props = {
   onEdgeLabel: (id: string, label: string) => void;
   onDelete: () => void;
   onClose: () => void;
+  minimized: boolean;
+  onToggleMinimized: () => void;
 };
 
 function TagsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
@@ -98,14 +100,34 @@ function FieldEditor({ field, onChange }: { field: Field; onChange: (f: Field) =
   }
 }
 
-export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelete, onClose }: Props) {
+function Header({ title, minimized, onToggleMinimized, onClose }: { title: string } & Pick<Props, 'minimized' | 'onToggleMinimized' | 'onClose'>) {
+  return (
+    <header>
+      <strong>{title}</strong>
+      <span className="header-tools">
+        <button className="icon-btn" onClick={onToggleMinimized} aria-label={minimized ? 'Abrir panel' : 'Minimizar panel'}>
+          {minimized ? '▴' : '–'}
+        </button>
+        <button className="icon-btn" onClick={onClose} aria-label="Cerrar">✕</button>
+      </span>
+    </header>
+  );
+}
+
+export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelete, onClose, minimized, onToggleMinimized }: Props) {
+  const headerProps = { minimized, onToggleMinimized, onClose };
+  if (minimized && (edge || node)) {
+    const t = edge ? 'Flecha' : node!.data.kind === 'note' ? 'Nota' : node!.data.kind === 'image' ? 'Imagen' : 'Tarjeta';
+    return (
+      <aside className="inspector minimized">
+        <Header title={t} {...headerProps} />
+      </aside>
+    );
+  }
   if (edge) {
     return (
       <aside className="inspector">
-        <header>
-          <strong>Flecha</strong>
-          <button className="icon-btn" onClick={onClose} aria-label="Cerrar">✕</button>
-        </header>
+        <Header title="Flecha" {...headerProps} />
         <label className="field">
           <span>Texto de la flecha</span>
           <input value={(edge.label as string) ?? ''} onChange={(e) => onEdgeLabel(edge.id, e.target.value)} />
@@ -130,10 +152,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
 
   return (
     <aside className="inspector" key={node.id}>
-      <header>
-        <strong>{title}</strong>
-        <button className="icon-btn" onClick={onClose} aria-label="Cerrar">✕</button>
-      </header>
+      <Header title={title} {...headerProps} />
 
       <div className="colors">
         {COLORS.map((c) => (
