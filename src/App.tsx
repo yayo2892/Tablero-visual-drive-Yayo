@@ -100,6 +100,61 @@ function Board({ initial }: { initial: BoardFile }) {
   const inspectNode = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : undefined;
   const inspectEdge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : undefined;
 
+  // Soltar una imagen sobre una tarjeta la mete dentro como campo.
+  const [drop, setDrop] = useState<{ source: string; target: string }>();
+  const findDropTarget = (dragged: BoardNode): BoardNode | undefined => {
+    if (dragged.data.kind !== 'image') return undefined;
+    const w = dragged.measured?.width ?? dragged.width ?? 0;
+    const h = dragged.measured?.height ?? dragged.height ?? 0;
+    const cx = dragged.position.x + w / 2;
+    const cy = dragged.position.y + h / 2;
+    return nodes.findLast((n) => {
+      if (n.id === dragged.id || n.data.kind !== 'card') return false;
+      const nw = n.measured?.width ?? n.width ?? 0;
+      const nh = n.measured?.height ?? n.height ?? 0;
+      return cx >= n.position.x && cx <= n.position.x + nw && cy >= n.position.y && cy <= n.position.y + nh;
+    });
+  };
+  const onNodeDrag = (_: unknown, node: BoardNode) => {
+    const target = findDropTarget(node)?.id;
+    setDrop((d) => (d?.target === target ? d : target ? { source: node.id, target } : undefined));
+  };
+  const onNodeDragStop = (_: unknown, node: BoardNode) => {
+    setDrop(undefined);
+    const target = findDropTarget(node);
+    if (!target) return;
+    const moved = node.data.fields.filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : !!f.value));
+    setNodes((ns) =>
+      ns
+        .filter((n) => n.id !== node.id)
+        .map((n) =>
+          n.id === target.id
+            ? { ...n, height: undefined, selected: true, data: { ...n.data, fields: [...n.data.fields, ...moved] } }
+            : { ...n, selected: false },
+        ),
+    );
+    // Las flechas que llegaban a la imagen ahora llegan a la tarjeta.
+    setEdges((es) =>
+      es
+        .map((e) => ({
+          ...e,
+          source: e.source === node.id ? target.id : e.source,
+          target: e.target === node.id ? target.id : e.target,
+        }))
+        .filter((e) => e.source !== e.target),
+    );
+    setStatus('Imagen agregada a la tarjeta');
+  };
+  const shownNodes = useMemo(
+    () =>
+      drop
+        ? nodes.map((n) =>
+            n.id === drop.target ? { ...n, className: 'drop-target' } : n.id === drop.source ? { ...n, className: 'drop-source' } : n,
+          )
+        : nodes,
+    [nodes, drop],
+  );
+
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: uid('e_') }, es)), [setEdges]);
 
   const centerPosition = () => {
@@ -187,7 +242,9 @@ function Board({ initial }: { initial: BoardFile }) {
   return (
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <ReactFlow<BoardNode, BoardEdge>
-        nodes={nodes}
+        nodes={shownNodes}
+        onNodeDrag={onNodeDrag}
+        onNodeDragStop={onNodeDragStop}
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
