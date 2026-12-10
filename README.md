@@ -2,7 +2,7 @@
 
 Pizarrón visual personal, tipo Milanote, para organizar ideas y (más adelante) archivos de Google Drive.
 
-**App publicada:** https://yayo2892.github.io/tablero-visual-drive-yayo/
+**App publicada:** https://yayo2892.github.io/Tablero-visual-drive-Yayo/
 
 ## Etapa actual: 1 (pizarrón básico)
 

@@ -2,9 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// La app se publica en https://yayo2892.github.io/tablero-visual-drive-yayo/
+// La app se publica en https://yayo2892.github.io/Tablero-visual-drive-Yayo/
 export default defineConfig({
-  base: '/tablero-visual-drive-yayo/',
+  base: '/Tablero-visual-drive-Yayo/',
   plugins: [
     react(),
     VitePWA({
