@@ -1,7 +1,7 @@
 // ID de cliente OAuth del proyecto de Google Cloud de Claudio.
 // No es secreto: Google lo muestra a cualquiera que inicie sesión.
 // Se puede cambiar sin recompilar guardando otro en localStorage ('google:clientId').
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '291601067440-6avgk28kt2oo15jnevg655odg0besfp2.apps.googleusercontent.com';
 
 export function clientId(): string {
   return localStorage.getItem('google:clientId') || GOOGLE_CLIENT_ID;
