@@ -41,6 +41,10 @@ export type CardData = {
   fields: Field[];
   /** Solo en tarjetas de Drive. */
   drive?: DriveInfo;
+  /** Cómo se ve en el pizarrón: ícono con nombre (como un escritorio) o tarjeta grande. */
+  display?: 'icon' | 'card';
+  /** Ícono propio. Reservado para la etapa 5 (biblioteca de íconos o imagen convertida). */
+  icon?: { imageId?: string; name?: string; color?: string };
   /** Reservado para la etapa 4 (plantillas). */
   templateId?: string;
 };
@@ -75,7 +79,7 @@ export function newField(type: FieldType, label = FIELD_LABELS[type], value?: Fi
 export function newCardData(kind: CardKind, imageId?: string): CardData {
   switch (kind) {
     case 'drive':
-      return { kind, color: '#ffffff', fields: [] };
+      return { kind, color: '#ffffff', fields: [], display: 'icon' };
     case 'note':
       return { kind, color: COLORS[0], fields: [newField('longtext', 'Nota')] };
     case 'image':
@@ -95,3 +99,7 @@ export const DEFAULT_SIZE: Record<CardKind, { width: number; height?: number }> 
   image: { width: 260 },
   drive: { width: 240 },
 };
+
+/** Ancho del elemento de Drive según cómo se muestra. */
+export const ICON_WIDTH = 120;
+export const driveWidth = (d: CardData) => (d.display === 'icon' ? ICON_WIDTH : DEFAULT_SIZE.drive.width);

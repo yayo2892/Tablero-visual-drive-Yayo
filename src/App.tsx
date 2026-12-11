@@ -16,12 +16,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import BoardNodeView from './BoardNodeView';
 import { DriveRefreshContext } from './google/DriveContext';
-import DrivePanel from './google/DrivePanel';
+import DrivePanel, { DRIVE_DRAG_TYPE } from './google/DrivePanel';
 import type { DriveFile } from './google/drive';
 import { fetchLatest, infoFromFile } from './google/refresh';
 import { useAuth } from './google/useAuth';
 import Inspector from './Inspector';
-import { DEFAULT_SIZE, newCardData, uid, type BoardEdge, type BoardFile, type BoardNode, type CardData, type CardKind } from './model';
+import { DEFAULT_SIZE, driveWidth, ICON_WIDTH, newCardData, uid, type BoardEdge, type BoardFile, type BoardNode, type CardData, type CardKind } from './model';
 import {
   blobToDataUrl,
   dataUrlToBlob,
@@ -207,23 +207,47 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [auth, refreshDrive]);
 
-  const addDriveFile = (file: DriveFile) => {
+  const driveNode = (file: DriveFile, position: { x: number; y: number }): BoardNode => ({
+    id: uid('n_'),
+    type: 'board',
+    position,
+    data: { ...newCardData('drive'), drive: infoFromFile(file) },
+    width: ICON_WIDTH,
+  });
+
+  const addDriveFile = (file: DriveFile, position?: { x: number; y: number }) => {
     const existing = nodesRef.current.find((n) => n.data.drive?.id === file.id);
     if (existing) {
       setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === existing.id })));
       setStatus('Ese archivo ya está en el tablero');
       return;
     }
-    const node: BoardNode = {
-      id: uid('n_'),
-      type: 'board',
-      position: centerPosition(),
-      data: { ...newCardData('drive'), drive: infoFromFile(file) },
-      ...DEFAULT_SIZE.drive,
-    };
-    setNodes((ns) => [...ns, node]);
+    setNodes((ns) => [...ns, driveNode(file, position ?? centerPosition())]);
     if (!file.webViewLink) refreshDrive([file.id]);
     setStatus(`Agregado: ${file.name}`);
+  };
+
+  /** Pone varios archivos en cuadrícula (carpetas primero) y acerca la vista a ellos. */
+  const addDriveFiles = (files: DriveFile[]) => {
+    const onBoard = new Set(nodesRef.current.flatMap((n) => (n.data.drive ? [n.data.drive.id] : [])));
+    const fresh = files.filter((f) => !onBoard.has(f.id));
+    if (!fresh.length) {
+      setStatus('Todo eso ya está en el tablero');
+      return;
+    }
+    const cols = Math.min(8, Math.ceil(Math.sqrt(fresh.length * 1.5)));
+    // Debajo de todo lo que ya hay, para no tapar nada.
+    const placed = nodesRef.current;
+    const bottom = placed.length ? Math.max(...placed.map((n) => n.position.y + (n.measured?.height ?? n.height ?? 150))) : 0;
+    const start = placed.length ? { x: Math.min(...placed.map((n) => n.position.x)), y: bottom + 80 } : centerPosition();
+    const added = fresh.map((f, i) =>
+      driveNode(f, { x: start.x + (i % cols) * 140, y: start.y + Math.floor(i / cols) * 150 }),
+    );
+    setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), ...added]);
+    const skipped = files.length - fresh.length;
+    setStatus(`Agregados ${fresh.length}${skipped ? ` (${skipped} ya estaban)` : ''}`);
+    const left = driveOpen && window.innerWidth > 640 ? 340 : 0;
+    setTimeout(() => fitView({ nodes: added.map((n) => ({ id: n.id })), padding: { left: left + 20, top: 80, right: 20, bottom: 20 }, maxZoom: 1, duration: 300 }), 80);
   };
 
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: uid('e_') }, es)), [setEdges]);
@@ -262,11 +286,25 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
+    const dragged = e.dataTransfer.getData(DRIVE_DRAG_TYPE);
+    if (dragged) {
+      if ((e.target as HTMLElement).closest('.drive-panel')) return;
+      const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      addDriveFile(JSON.parse(dragged) as DriveFile, { x: p.x - 120, y: p.y - 40 });
+      return;
+    }
     if (e.dataTransfer.files.length) addImages(e.dataTransfer.files, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
   };
 
   const setNodeData = (id: string, data: CardData) =>
-    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data } : n)));
+    setNodes((ns) =>
+      ns.map((n) => {
+        if (n.id !== id) return n;
+        // Al cambiar entre ícono y tarjeta, ajustar el tamaño.
+        if (n.data.drive && n.data.display !== data.display) return { ...n, data, width: driveWidth(data), height: undefined };
+        return { ...n, data };
+      }),
+    );
   const setEdgeLabel = (id: string, label: string) =>
     setEdges((es) => es.map((e) => (e.id === id ? { ...e, label } : e)));
   const deleteSelected = () => deleteElements({ nodes: selectedNodes, edges: selectedEdges });
@@ -392,7 +430,7 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
         />
       )}
 
-      {driveOpen && <DrivePanel auth={auth} onAdd={addDriveFile} onClose={() => setDriveOpen(false)} />}
+      {driveOpen && <DrivePanel auth={auth} onAdd={(f) => addDriveFile(f)} onAddMany={addDriveFiles} onClose={() => setDriveOpen(false)} />}
 
       {status && <div className="toast">{status}</div>}
     </div>

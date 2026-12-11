@@ -122,8 +122,13 @@ function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Pa
           </a>
         )}
       </div>
-      <span>Portada propia</span>
+      <span>Ver en el pizarrón como</span>
       <div className="row">
+        <button className={`btn small${data.display === 'icon' ? ' on' : ''}`} onClick={() => onChange({ display: 'icon' })}>Ícono</button>
+        <button className={`btn small${data.display !== 'icon' ? ' on' : ''}`} onClick={() => onChange({ display: 'card' })}>Tarjeta con miniatura</button>
+      </div>
+      {data.display !== 'icon' && <span>Portada propia</span>}
+      {data.display !== 'icon' && <div className="row">
         <label className="btn small">
           {info.coverImageId ? 'Cambiar portada' : 'Elegir imagen'}
           <input
@@ -144,7 +149,7 @@ function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Pa
             Usar la miniatura de Drive
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -204,7 +209,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
     <aside className="inspector" key={node.id}>
       <Header title={title} {...headerProps} />
 
-      <div className="colors">
+      {data.display !== 'icon' && <div className="colors">
         {COLORS.map((c) => (
           <button
             key={c}
@@ -214,7 +219,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
             aria-label={`Color ${c}`}
           />
         ))}
-      </div>
+      </div>}
 
       {data.drive && <DriveSection data={data} onChange={update} />}
 

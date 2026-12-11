@@ -6,6 +6,8 @@ import { DriveIcon } from './DriveThumb';
 /** Nombre de la carpeta raíz del tablero. Solo se muestra lo que está dentro de ella. */
 export const ROOT_FOLDER_NAME = 'life';
 const ROOT_KEY = 'drive:root';
+/** Tipo de dato al arrastrar un archivo del panel al pizarrón. */
+export const DRIVE_DRAG_TYPE = 'application/x-tablero-drive';
 
 type Crumb = { id: string; name: string };
 
@@ -20,10 +22,11 @@ function loadRoot(): Crumb | undefined {
 type Props = {
   auth: AuthState;
   onAdd: (file: DriveFile) => void;
+  onAddMany: (files: DriveFile[]) => void;
   onClose: () => void;
 };
 
-export default function DrivePanel({ auth, onAdd, onClose }: Props) {
+export default function DrivePanel({ auth, onAdd, onAddMany, onClose }: Props) {
   const [root, setRoot] = useState<Crumb | undefined>(loadRoot);
   const [path, setPath] = useState<Crumb[]>(() => (root ? [root] : []));
   const [items, setItems] = useState<DriveFile[]>();
@@ -123,11 +126,19 @@ export default function DrivePanel({ auth, onAdd, onClose }: Props) {
             </span>
           ))}
         </div>
-        {path.length > 1 && (
-          <button className="btn small" onClick={() => onAdd({ id: current.id, name: current.name, mimeType: FOLDER_MIME })}>
-            ＋ Agregar esta carpeta al tablero
-          </button>
-        )}
+        <div className="row">
+          {!!items?.length && (
+            <button className="btn small primary" onClick={() => onAddMany(items)}>
+              Poner todo en el pizarrón ({items.length})
+            </button>
+          )}
+          {path.length > 1 && (
+            <button className="btn small" onClick={() => onAdd({ id: current.id, name: current.name, mimeType: FOLDER_MIME })}>
+              ＋ Solo esta carpeta
+            </button>
+          )}
+        </div>
+        {!!items?.length && <p className="muted small">Toca un archivo para agregarlo, o arrástralo al pizarrón.</p>}
         {loading && <p className="muted">Cargando…</p>}
         {error && <p className="muted">{error}</p>}
         {items?.length === 0 && <p className="muted">Carpeta vacía.</p>}
@@ -138,6 +149,11 @@ export default function DrivePanel({ auth, onAdd, onClose }: Props) {
               <li key={f.id}>
                 <button
                   className="drive-item"
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(DRIVE_DRAG_TYPE, JSON.stringify(f));
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
                   onClick={() => (isFolder ? setPath([...path, { id: f.id, name: f.name }]) : onAdd(f))}
                   title={isFolder ? 'Abrir carpeta' : 'Agregar al tablero'}
                 >

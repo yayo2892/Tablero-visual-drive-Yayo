@@ -53,13 +53,13 @@ export default function DriveThumb({ fileId, link, mimeType, iconLink, onStale }
   return <DriveIcon mimeType={mimeType} iconLink={iconLink} big />;
 }
 
-export function DriveIcon({ mimeType, iconLink, big }: { mimeType: string; iconLink?: string; big?: boolean }) {
-  // Ícono más grande que el de 16 px que entrega Drive.
-  const src = iconLink?.replace('/16/', big ? '/64/' : '/32/');
-  if (mimeType === FOLDER_MIME && !src) return <span className={big ? 'drive-icon big' : 'drive-icon'}>📁</span>;
-  if (!src) return <span className={big ? 'drive-icon big' : 'drive-icon'}>📄</span>;
+export function DriveIcon({ mimeType, iconLink, big, huge }: { mimeType: string; iconLink?: string; big?: boolean; huge?: boolean }) {
+  // Drive entrega un ícono de 16 px; se pide uno más grande cambiando el tamaño en el enlace.
+  const src = iconLink?.replace('/16/', huge ? '/128/' : big ? '/64/' : '/32/');
+  const cls = huge ? 'drive-icon huge' : big ? 'drive-icon big' : 'drive-icon';
+  if (!src) return <span className={cls}>{mimeType === FOLDER_MIME ? '📁' : '📄'}</span>;
   return (
-    <span className={big ? 'drive-icon big' : 'drive-icon'}>
+    <span className={cls}>
       <img src={src} alt="" referrerPolicy="no-referrer" draggable={false} />
     </span>
   );
