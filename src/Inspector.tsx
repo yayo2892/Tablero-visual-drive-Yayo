@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { COLORS, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
+import { COLORS, driveStatusText, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
 import { loadImageMeta, storeImageFile, type ImageMeta } from './storage';
 import { useImageUrl } from './useImageUrl';
-import { kindLabel, openLink } from './google/drive';
+import { FOLDER_MIME, kindLabel, openLink } from './google/drive';
+import { useOpenFolder } from './google/DriveContext';
 
 type Props = {
   node?: BoardNode;
@@ -106,6 +107,7 @@ const kindTitle = (k: CardData['kind']) =>
 
 function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Partial<CardData>) => void }) {
   const info = data.drive!;
+  const openFolder = useOpenFolder();
   const setCover = (coverImageId?: string) => onChange({ drive: { ...info, coverImageId } });
   return (
     <div className="field">
@@ -114,13 +116,18 @@ function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Pa
         <strong>{info.name}</strong>
         <div className="img-res">
           {kindLabel(info.mimeType)}
-          {info.status === 'trashed' ? ' · en la papelera' : info.status === 'missing' ? ' · ya no está en Drive' : ''}
+          {driveStatusText(info.status) ? ` · ${driveStatusText(info.status)!.toLowerCase()}` : ''}
         </div>
-        {info.status === 'ok' && (
-          <a className="btn small" href={openLink(info)} target="_blank" rel="noreferrer">
-            Abrir en Drive ↗
-          </a>
-        )}
+        <div className="row">
+          {info.mimeType === FOLDER_MIME && info.status !== 'trashed' && info.status !== 'missing' && (
+            <button className="btn small primary" onClick={() => openFolder(info)}>Abrir carpeta en el pizarrón</button>
+          )}
+          {info.status !== 'trashed' && info.status !== 'missing' && (
+            <a className="btn small" href={openLink(info)} target="_blank" rel="noreferrer">
+              Abrir en Drive ↗
+            </a>
+          )}
+        </div>
       </div>
       <span>Ver en el pizarrón como</span>
       <div className="row">

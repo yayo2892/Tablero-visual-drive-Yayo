@@ -1,9 +1,9 @@
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import DriveThumb, { DriveIcon } from './google/DriveThumb';
-import { useDriveRefresh } from './google/DriveContext';
-import { kindLabel, openLink } from './google/drive';
-import type { BoardNode, CardData, DriveInfo, Field } from './model';
+import { useDriveRefresh, useOpenFolder } from './google/DriveContext';
+import { FOLDER_MIME, kindLabel, openLink } from './google/drive';
+import { driveStatusText, type BoardNode, type CardData, type DriveInfo, type Field } from './model';
 import { useImageUrl } from './useImageUrl';
 
 function ImageField({ id }: { id: string }) {
@@ -48,7 +48,7 @@ const dateFmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', 
 
 function DriveCard({ info }: { info: DriveInfo }) {
   const refresh = useDriveRefresh();
-  const gone = info.status !== 'ok';
+  const gone = info.status === 'trashed' || info.status === 'missing';
   return (
     <div className={`drive-card${gone ? ' is-gone' : ''}`}>
       <div className="drive-cover">
@@ -66,8 +66,7 @@ function DriveCard({ info }: { info: DriveInfo }) {
         {kindLabel(info.mimeType)}
         {info.modifiedTime ? ` · ${dateFmt.format(new Date(info.modifiedTime))}` : ''}
       </div>
-      {info.status === 'trashed' && <div className="drive-warn">En la papelera de Drive</div>}
-      {info.status === 'missing' && <div className="drive-warn">Ya no está en Drive (borrado o sin acceso)</div>}
+      {driveStatusText(info.status) && <div className="drive-warn">{driveStatusText(info.status)}</div>}
       {!gone && (
         <a className="card-link nodrag" href={openLink(info)} target="_blank" rel="noreferrer">
           Abrir en Drive ↗
@@ -80,12 +79,18 @@ function DriveCard({ info }: { info: DriveInfo }) {
 /** Vista tipo escritorio: ícono grande según el tipo y el nombre debajo. */
 function DriveIconItem({ data, selected }: { data: CardData; selected: boolean }) {
   const info = data.drive!;
-  const gone = info.status !== 'ok';
+  const openFolder = useOpenFolder();
+  const gone = info.status === 'trashed' || info.status === 'missing';
+  const isFolder = info.mimeType === FOLDER_MIME;
   return (
     <div
-      className={`drive-desk${selected ? ' is-selected' : ''}${gone ? ' is-gone' : ''}`}
-      onDoubleClick={() => !gone && window.open(openLink(info), '_blank', 'noopener')}
-      title={gone ? (info.status === 'trashed' ? 'En la papelera de Drive' : 'Ya no está en Drive') : 'Doble toque para abrir en Drive'}
+      className={`drive-desk${selected ? ' is-selected' : ''}${info.status !== 'ok' ? ' is-gone' : ''}`}
+      onDoubleClick={() => {
+        if (gone) return;
+        if (isFolder) openFolder(info);
+        else window.open(openLink(info), '_blank', 'noopener');
+      }}
+      title={driveStatusText(info.status) ?? (isFolder ? 'Doble toque para abrir la carpeta' : 'Doble toque para abrir en Drive')}
     >
       {(['Top', 'Right', 'Bottom', 'Left'] as const).map((p) => (
         <Handle key={p} id={p} type="source" position={Position[p]} className="h" />
@@ -96,7 +101,7 @@ function DriveIconItem({ data, selected }: { data: CardData; selected: boolean }
         <DriveIcon mimeType={info.mimeType} iconLink={info.iconLink} huge />
       )}
       <span className="drive-desk-name">{info.name}</span>
-      {gone && <span className="drive-desk-badge">{info.status === 'trashed' ? 'En la papelera' : 'Ya no está'}</span>}
+      {driveStatusText(info.status, true) && <span className="drive-desk-badge">{driveStatusText(info.status, true)}</span>}
     </div>
   );
 }

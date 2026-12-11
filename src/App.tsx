@@ -15,9 +15,9 @@ import {
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import BoardNodeView from './BoardNodeView';
-import { DriveRefreshContext } from './google/DriveContext';
+import { DriveRefreshContext, OpenFolderContext } from './google/DriveContext';
 import DrivePanel, { DRIVE_DRAG_TYPE } from './google/DrivePanel';
-import type { DriveFile } from './google/drive';
+import { listChildren, type DriveFile } from './google/drive';
 import { fetchLatest, infoFromFile } from './google/refresh';
 import { useAuth } from './google/useAuth';
 import Inspector from './Inspector';
@@ -25,7 +25,10 @@ import { DEFAULT_SIZE, driveWidth, ICON_WIDTH, newCardData, uid, type BoardEdge,
 import {
   blobToDataUrl,
   dataUrlToBlob,
+  folderBoardKey,
+  loadAllBoards,
   loadBoard,
+  MAIN_BOARD,
   loadImage,
   pruneImages,
   requestPersistence,
@@ -84,10 +87,26 @@ function imageIds(nodes: BoardNode[]): Set<string> {
   return ids;
 }
 
-function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage?: string }) {
+/** Un lugar del tablero: el pizarrón principal o el de una carpeta de Drive. */
+type Place = { key: string; name: string; folderId?: string };
+const HOME: Place = { key: MAIN_BOARD, name: 'Inicio' };
+const PATH_KEY = 'board:path';
+
+type BoardProps = {
+  initial: BoardFile;
+  place: Place;
+  path: Place[];
+  onNavigate: (index: number) => void;
+  onOpenFolder: (folder: { id: string; name: string }) => void;
+  startupMessage?: string;
+};
+
+function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage }: BoardProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<BoardEdge>(initial.edges);
   const viewport = useRef<Viewport | undefined>(initial.viewport);
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
   const [saveTick, setSaveTick] = useState(0);
   const [status, setStatus] = useState(startupMessage ?? '');
   const auth = useAuth();
@@ -101,10 +120,19 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
   // Guardado automático (medio segundo después del último cambio).
   useEffect(() => {
     const t = setTimeout(() => {
-      saveBoard(clean(nodes, edges, viewport.current)).catch(() => setStatus('No se pudo guardar'));
+      saveBoard(place.key, clean(nodes, edges, viewport.current)).catch(() => setStatus('No se pudo guardar'));
     }, 500);
     return () => clearTimeout(t);
   }, [nodes, edges, saveTick]);
+  // Al salir de este pizarrón (abrir otra carpeta), guardar enseguida.
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
+  useEffect(
+    () => () => {
+      saveBoard(place.key, clean(nodesRef.current, edgesRef.current, viewport.current)).catch(() => {});
+    },
+    [],
+  );
 
   const selectedNodes = useMemo(() => nodes.filter((n) => n.selected), [nodes]);
   const selectedEdges = useMemo(() => edges.filter((e) => e.selected), [edges]);
@@ -168,8 +196,6 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
   );
 
   // --- Drive ---
-  const nodesRef = useRef(nodes);
-  nodesRef.current = nodes;
   const lastRefresh = useRef(0);
   const hasDriveCards = nodes.some((n) => n.data.drive);
 
@@ -179,7 +205,10 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
         const d = n.data.drive;
         const f = d && latest.get(d.id);
         if (!d || !f) return n;
-        const drive = f === 'missing' ? { ...d, status: 'missing' as const, thumbnailLink: undefined } : infoFromFile(f, d);
+        let drive = f === 'missing' ? { ...d, status: 'missing' as const, thumbnailLink: undefined } : infoFromFile(f, d);
+        // En el pizarrón de una carpeta, avisar si el archivo ya no está en ella.
+        if (place.folderId && n.data.syncedFrom === place.folderId && f !== 'missing' && drive.status === 'ok' && f.parents && !f.parents.includes(place.folderId))
+          drive = { ...drive, status: 'moved' };
         return { ...n, data: { ...n.data, drive } };
       }),
     );
@@ -215,6 +244,28 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
     width: ICON_WIDTH,
   });
 
+  // Pizarrón de carpeta: al entrar, sumar lo nuevo de la carpeta y marcar lo que salió.
+  const synced = useRef(false);
+  useEffect(() => {
+    if (!place.folderId || auth !== 'signedIn' || synced.current) return;
+    synced.current = true;
+    const folderId = place.folderId;
+    listChildren(folderId)
+      .then((files) => {
+        const inFolder = new Set(files.map((f) => f.id));
+        setNodes((ns) =>
+          ns.map((n) => {
+            const d = n.data.drive;
+            if (!d || d.status !== 'ok' || n.data.syncedFrom !== folderId || inFolder.has(d.id)) return n;
+            return { ...n, data: { ...n.data, drive: { ...d, status: 'moved' as const } } };
+          }),
+        );
+        const fresh = nodesRef.current.length === 0;
+        addDriveFiles(files, { quiet: true, focus: fresh });
+      })
+      .catch(() => setStatus('No se pudo leer la carpeta en Drive'));
+  }, [auth, place.folderId]);
+
   const addDriveFile = (file: DriveFile, position?: { x: number; y: number }) => {
     const existing = nodesRef.current.find((n) => n.data.drive?.id === file.id);
     if (existing) {
@@ -228,23 +279,30 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
   };
 
   /** Pone varios archivos en cuadrícula (carpetas primero) y acerca la vista a ellos. */
-  const addDriveFiles = (files: DriveFile[]) => {
+  const addDriveFiles = (files: DriveFile[], opts: { quiet?: boolean; focus?: boolean } = {}) => {
     const onBoard = new Set(nodesRef.current.flatMap((n) => (n.data.drive ? [n.data.drive.id] : [])));
     const fresh = files.filter((f) => !onBoard.has(f.id));
     if (!fresh.length) {
-      setStatus('Todo eso ya está en el tablero');
+      if (!opts.quiet) setStatus('Todo eso ya está en el tablero');
       return;
     }
     const cols = Math.min(8, Math.ceil(Math.sqrt(fresh.length * 1.5)));
     // Debajo de todo lo que ya hay, para no tapar nada.
     const placed = nodesRef.current;
     const bottom = placed.length ? Math.max(...placed.map((n) => n.position.y + (n.measured?.height ?? n.height ?? 150))) : 0;
-    const start = placed.length ? { x: Math.min(...placed.map((n) => n.position.x)), y: bottom + 80 } : centerPosition();
-    const added = fresh.map((f, i) =>
-      driveNode(f, { x: start.x + (i % cols) * 140, y: start.y + Math.floor(i / cols) * 150 }),
-    );
+    const start = placed.length ? { x: Math.min(...placed.map((n) => n.position.x)), y: bottom + 80 } : opts.quiet ? { x: 0, y: 0 } : centerPosition();
+    const added = fresh.map((f, i) => {
+      const n = driveNode(f, { x: start.x + (i % cols) * 140, y: start.y + Math.floor(i / cols) * 150 });
+      if (opts.quiet && place.folderId) n.data.syncedFrom = place.folderId;
+      return n;
+    });
     setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), ...added]);
     const skipped = files.length - fresh.length;
+    if (opts.quiet) {
+      if (!opts.focus) setStatus(fresh.length === 1 ? 'Hay 1 elemento nuevo en la carpeta' : `Hay ${fresh.length} elementos nuevos en la carpeta`);
+      else setTimeout(() => fitView({ maxZoom: 1, padding: 0.2, duration: 200 }), 80);
+      return;
+    }
     setStatus(`Agregados ${fresh.length}${skipped ? ` (${skipped} ya estaban)` : ''}`);
     const left = driveOpen && window.innerWidth > 640 ? 340 : 0;
     setTimeout(() => fitView({ nodes: added.map((n) => ({ id: n.id })), padding: { left: left + 20, top: 80, right: 20, bottom: 20 }, maxZoom: 1, duration: 300 }), 80);
@@ -352,6 +410,7 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
 
   return (
     <DriveRefreshContext.Provider value={refreshOne}>
+    <OpenFolderContext.Provider value={onOpenFolder}>
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <ReactFlow<BoardNode, BoardEdge>
         nodes={shownNodes}
@@ -430,32 +489,92 @@ function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage
         />
       )}
 
+      {path.length > 1 && (
+        <nav className="crumbbar" aria-label="Ruta">
+          {path.map((p, i) => (
+            <span key={p.key}>
+              {i > 0 && <span className="crumb-sep">›</span>}
+              <button className="crumb" onClick={() => onNavigate(i)} disabled={i === path.length - 1}>
+                {i === 0 ? '⌂ ' : ''}
+                {p.name}
+              </button>
+            </span>
+          ))}
+        </nav>
+      )}
+
       {driveOpen && <DrivePanel auth={auth} onAdd={(f) => addDriveFile(f)} onAddMany={addDriveFiles} onClose={() => setDriveOpen(false)} />}
 
       {status && <div className="toast">{status}</div>}
     </div>
+    </OpenFolderContext.Provider>
     </DriveRefreshContext.Provider>
   );
 }
 
+function loadPath(): Place[] {
+  try {
+    const p = JSON.parse(localStorage.getItem(PATH_KEY) ?? 'null') as Place[] | null;
+    if (Array.isArray(p) && p.length && p[0].key === MAIN_BOARD) return p;
+  } catch {
+    /* ruta dañada: volver al inicio */
+  }
+  return [HOME];
+}
+
 export default function App({ startupMessage }: { startupMessage?: string }) {
-  const [initial, setInitial] = useState<BoardFile>();
+  const [path, setPathRaw] = useState<Place[]>(loadPath);
+  // El aviso de inicio de sesión solo se muestra en el primer pizarrón.
+  const [message, setMessage] = useState(startupMessage);
+  const setPath: typeof setPathRaw = (p) => {
+    setMessage(undefined);
+    setPathRaw(p);
+  };
+  const place = path[path.length - 1];
+  const [loaded, setLoaded] = useState<{ key: string; board: BoardFile }>();
 
   useEffect(() => {
     requestPersistence();
-    loadBoard()
-      .then((b) => {
-        const board = b ?? welcomeBoard();
-        setInitial(board);
-        pruneImages(imageIds(board.nodes)).catch(() => {});
-      })
-      .catch(() => setInitial(welcomeBoard()));
+    // Borrar imágenes que no usa ningún pizarrón.
+    loadAllBoards()
+      .then((bs) => pruneImages(new Set(bs.flatMap((b) => [...imageIds(b.nodes)]))))
+      .catch(() => {});
   }, []);
 
-  if (!initial) return <div className="loading">Cargando…</div>;
+  useEffect(() => {
+    localStorage.setItem(PATH_KEY, JSON.stringify(path));
+    let alive = true;
+    const empty: BoardFile = { version: 1, nodes: [], edges: [] };
+    loadBoard(place.key)
+      .then((b) => alive && setLoaded({ key: place.key, board: b ?? (place.folderId ? empty : welcomeBoard()) }))
+      .catch(() => alive && setLoaded({ key: place.key, board: place.folderId ? empty : welcomeBoard() }));
+    return () => {
+      alive = false;
+    };
+  }, [place.key]);
+
+  const openFolder = useCallback(
+    (f: { id: string; name: string }) =>
+      setPath((p) => {
+        // Si la carpeta ya está en la ruta, volver hasta ella en vez de repetirla.
+        const i = p.findIndex((x) => x.folderId === f.id);
+        return i >= 0 ? p.slice(0, i + 1) : [...p, { key: folderBoardKey(f.id), name: f.name, folderId: f.id }];
+      }),
+    [],
+  );
+
+  if (!loaded || loaded.key !== place.key) return <div className="loading">Cargando…</div>;
   return (
-    <ReactFlowProvider>
-      <Board initial={initial} startupMessage={startupMessage} />
+    <ReactFlowProvider key={place.key}>
+      <Board
+        key={place.key}
+        initial={loaded.board}
+        place={place}
+        path={path}
+        onNavigate={(i) => setPath((p) => p.slice(0, i + 1))}
+        onOpenFolder={openFolder}
+        startupMessage={message}
+      />
     </ReactFlowProvider>
   );
 }
