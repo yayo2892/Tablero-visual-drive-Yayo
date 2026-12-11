@@ -2,7 +2,7 @@ import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import DriveThumb, { DriveIcon } from './google/DriveThumb';
 import { useDriveRefresh, useOpenFolder } from './google/DriveContext';
-import { FOLDER_MIME, kindLabel, openLink } from './google/drive';
+import { folderTarget, kindLabel, openLink } from './google/drive';
 import { driveStatusText, type BoardNode, type CardData, type DriveInfo, type Field } from './model';
 import { useImageUrl } from './useImageUrl';
 
@@ -46,11 +46,24 @@ function FieldView({ field, first }: { field: Field; first: boolean }) {
 
 const dateFmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' });
 
+/** Doble toque: una carpeta se abre en el pizarrón; un archivo, en Drive. */
+function useOpenItem(info: DriveInfo) {
+  const openFolder = useOpenFolder();
+  const gone = info.status === 'trashed' || info.status === 'missing';
+  const target = folderTarget(info);
+  const open = () => {
+    if (gone) return;
+    if (target) openFolder({ id: target, name: info.name });
+    else window.open(openLink(info), '_blank', 'noopener');
+  };
+  return { gone, isFolder: !!target, open };
+}
+
 function DriveCard({ info }: { info: DriveInfo }) {
   const refresh = useDriveRefresh();
-  const gone = info.status === 'trashed' || info.status === 'missing';
+  const { gone, isFolder, open } = useOpenItem(info);
   return (
-    <div className={`drive-card${gone ? ' is-gone' : ''}`}>
+    <div className={`drive-card${gone ? ' is-gone' : ''}`} onDoubleClick={open}>
       <div className="drive-cover">
         {info.coverImageId ? (
           <ImageField id={info.coverImageId} />
@@ -67,6 +80,9 @@ function DriveCard({ info }: { info: DriveInfo }) {
         {info.modifiedTime ? ` · ${dateFmt.format(new Date(info.modifiedTime))}` : ''}
       </div>
       {driveStatusText(info.status) && <div className="drive-warn">{driveStatusText(info.status)}</div>}
+      {isFolder && !gone && (
+        <button className="btn small primary nodrag" onClick={open}>Abrir carpeta ›</button>
+      )}
       {!gone && (
         <a className="card-link nodrag" href={openLink(info)} target="_blank" rel="noreferrer">
           Abrir en Drive ↗
@@ -79,17 +95,11 @@ function DriveCard({ info }: { info: DriveInfo }) {
 /** Vista tipo escritorio: ícono grande según el tipo y el nombre debajo. */
 function DriveIconItem({ data, selected }: { data: CardData; selected: boolean }) {
   const info = data.drive!;
-  const openFolder = useOpenFolder();
-  const gone = info.status === 'trashed' || info.status === 'missing';
-  const isFolder = info.mimeType === FOLDER_MIME;
+  const { gone, isFolder, open } = useOpenItem(info);
   return (
     <div
       className={`drive-desk${selected ? ' is-selected' : ''}${info.status !== 'ok' ? ' is-gone' : ''}`}
-      onDoubleClick={() => {
-        if (gone) return;
-        if (isFolder) openFolder(info);
-        else window.open(openLink(info), '_blank', 'noopener');
-      }}
+      onDoubleClick={open}
       title={driveStatusText(info.status) ?? (isFolder ? 'Doble toque para abrir la carpeta' : 'Doble toque para abrir en Drive')}
     >
       {(['Top', 'Right', 'Bottom', 'Left'] as const).map((p) => (
@@ -102,6 +112,11 @@ function DriveIconItem({ data, selected }: { data: CardData; selected: boolean }
       )}
       <span className="drive-desk-name">{info.name}</span>
       {driveStatusText(info.status, true) && <span className="drive-desk-badge">{driveStatusText(info.status, true)}</span>}
+      {selected && !gone && (
+        <button className="btn small primary nodrag desk-open" onClick={open}>
+          {isFolder ? 'Abrir ›' : 'Abrir en Drive ↗'}
+        </button>
+      )}
     </div>
   );
 }

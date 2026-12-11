@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { COLORS, driveStatusText, FIELD_LABELS, newField, uid, type BoardEdge, type BoardNode, type CardData, type Field, type FieldType } from './model';
 import { loadImageMeta, storeImageFile, type ImageMeta } from './storage';
 import { useImageUrl } from './useImageUrl';
-import { FOLDER_MIME, kindLabel, openLink } from './google/drive';
+import { folderTarget, kindLabel, openLink } from './google/drive';
 import { useOpenFolder } from './google/DriveContext';
 
 type Props = {
@@ -119,8 +119,8 @@ function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Pa
           {driveStatusText(info.status) ? ` · ${driveStatusText(info.status)!.toLowerCase()}` : ''}
         </div>
         <div className="row">
-          {info.mimeType === FOLDER_MIME && info.status !== 'trashed' && info.status !== 'missing' && (
-            <button className="btn small primary" onClick={() => openFolder(info)}>Abrir carpeta en el pizarrón</button>
+          {folderTarget(info) && info.status !== 'trashed' && info.status !== 'missing' && (
+            <button className="btn small primary" onClick={() => openFolder({ id: folderTarget(info)!, name: info.name })}>Abrir carpeta en el pizarrón</button>
           )}
           {info.status !== 'trashed' && info.status !== 'missing' && (
             <a className="btn small" href={openLink(info)} target="_blank" rel="noreferrer">
