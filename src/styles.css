@@ -235,3 +235,24 @@ body {
 @media (max-width: 640px) {
   .drive-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 70vh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); z-index: 7; }
 }
+.muted.small { font-size: 12px; }
+
+/* Archivos de Drive como íconos (tipo escritorio) */
+.drive-desk {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 6px 4px; border-radius: 10px; text-align: center; width: 100%;
+}
+.drive-desk:hover { background: rgb(0 0 0 / 0.04); }
+.drive-desk.is-selected { background: rgb(59 130 246 / 0.12); outline: 2px solid #3b82f6; }
+.drive-icon.huge { width: 64px; height: 64px; font-size: 52px; }
+.drive-icon.huge .card-img { width: 64px; height: 64px; object-fit: cover; border-radius: 12px; }
+.drive-desk-name {
+  font-size: 13px; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  background: rgb(243 244 246 / 0.85); border-radius: 4px; padding: 0 3px;
+}
+.drive-desk.is-gone .drive-icon, .drive-desk.is-gone .drive-desk-name { opacity: 0.45; }
+.drive-desk-badge { font-size: 11px; color: #b45309; background: #fef3c7; border-radius: 6px; padding: 0 6px; }
+.drive-desk .react-flow__handle.h { opacity: 0; }
+.react-flow__node:hover .drive-desk .h, .react-flow__node.selected .drive-desk .h { opacity: 1; }
+@media (pointer: coarse) { .react-flow__node:hover .drive-desk:not(.is-selected) .h { opacity: 0; } }

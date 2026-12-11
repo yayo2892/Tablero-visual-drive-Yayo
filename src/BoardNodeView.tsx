@@ -3,7 +3,7 @@ import { memo } from 'react';
 import DriveThumb, { DriveIcon } from './google/DriveThumb';
 import { useDriveRefresh } from './google/DriveContext';
 import { kindLabel, openLink } from './google/drive';
-import type { BoardNode, DriveInfo, Field } from './model';
+import type { BoardNode, CardData, DriveInfo, Field } from './model';
 import { useImageUrl } from './useImageUrl';
 
 function ImageField({ id }: { id: string }) {
@@ -77,9 +77,34 @@ function DriveCard({ info }: { info: DriveInfo }) {
   );
 }
 
+/** Vista tipo escritorio: ícono grande según el tipo y el nombre debajo. */
+function DriveIconItem({ data, selected }: { data: CardData; selected: boolean }) {
+  const info = data.drive!;
+  const gone = info.status !== 'ok';
+  return (
+    <div
+      className={`drive-desk${selected ? ' is-selected' : ''}${gone ? ' is-gone' : ''}`}
+      onDoubleClick={() => !gone && window.open(openLink(info), '_blank', 'noopener')}
+      title={gone ? (info.status === 'trashed' ? 'En la papelera de Drive' : 'Ya no está en Drive') : 'Doble toque para abrir en Drive'}
+    >
+      {(['Top', 'Right', 'Bottom', 'Left'] as const).map((p) => (
+        <Handle key={p} id={p} type="source" position={Position[p]} className="h" />
+      ))}
+      {data.icon?.imageId ? (
+        <span className="drive-icon huge"><ImageField id={data.icon.imageId} /></span>
+      ) : (
+        <DriveIcon mimeType={info.mimeType} iconLink={info.iconLink} huge />
+      )}
+      <span className="drive-desk-name">{info.name}</span>
+      {gone && <span className="drive-desk-badge">{info.status === 'trashed' ? 'En la papelera' : 'Ya no está'}</span>}
+    </div>
+  );
+}
+
 function BoardNodeView({ data, selected }: NodeProps<BoardNode>) {
   const empty = data.fields.every((f) => (Array.isArray(f.value) ? f.value.length === 0 : !f.value));
   const firstText = data.fields.find((f) => f.type === 'text');
+  if (data.drive && data.display === 'icon') return <DriveIconItem data={data} selected={!!selected} />;
   return (
     <div className={`card card-${data.kind}${selected ? ' is-selected' : ''}`} style={{ background: data.color }}>
       <NodeResizer isVisible={selected} minWidth={120} minHeight={60} lineClassName="rz-line" handleClassName="rz-handle" />
