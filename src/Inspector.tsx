@@ -3,7 +3,7 @@ import { COLORS, driveStatusText, FIELD_LABELS, newField, uid, type BoardEdge, t
 import { loadImageMeta, storeImageFile, type ImageMeta } from './storage';
 import { useImageUrl } from './useImageUrl';
 import { folderTarget, kindLabel, openLink } from './google/drive';
-import { useOpenFolder } from './google/DriveContext';
+import { useOpenFolder, useTrash } from './google/DriveContext';
 
 type Props = {
   node?: BoardNode;
@@ -105,9 +105,10 @@ function FieldEditor({ field, onChange }: { field: Field; onChange: (f: Field) =
 const kindTitle = (k: CardData['kind']) =>
   k === 'note' ? 'Nota' : k === 'image' ? 'Imagen' : k === 'drive' ? 'Archivo de Drive' : 'Tarjeta';
 
-function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Partial<CardData>) => void }) {
+function DriveSection({ nodeId, data, onChange }: { nodeId: string; data: CardData; onChange: (patch: Partial<CardData>) => void }) {
   const info = data.drive!;
   const openFolder = useOpenFolder();
+  const trash = useTrash();
   const setCover = (coverImageId?: string) => onChange({ drive: { ...info, coverImageId } });
   return (
     <div className="field">
@@ -128,6 +129,11 @@ function DriveSection({ data, onChange }: { data: CardData; onChange: (patch: Pa
             </a>
           )}
         </div>
+        {info.status !== 'trashed' && info.status !== 'missing' && (
+          <div className="row">
+            <button className="btn small danger" onClick={() => trash(nodeId)}>Mandar a la papelera de Drive</button>
+          </div>
+        )}
       </div>
       <span>Ver en el pizarrón como</span>
       <div className="row">
@@ -228,7 +234,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
         ))}
       </div>}
 
-      {data.drive && <DriveSection data={data} onChange={update} />}
+      {data.drive && <DriveSection nodeId={node.id} data={data} onChange={update} />}
 
       {data.fields.map((f, i) => (
         <div className="field" key={f.id}>
@@ -266,7 +272,7 @@ export default function Inspector({ node, edge, onNodeData, onEdgeLabel, onDelet
         </div>
       )}
 
-      <button className="btn danger" onClick={onDelete}>Borrar</button>
+      <button className="btn danger" onClick={onDelete}>{data.drive ? 'Quitar del pizarrón (sigue en Drive)' : 'Borrar'}</button>
     </aside>
   );
 }

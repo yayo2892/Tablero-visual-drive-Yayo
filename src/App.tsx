@@ -15,9 +15,9 @@ import {
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import BoardNodeView from './BoardNodeView';
-import { DriveRefreshContext, OpenFolderContext } from './google/DriveContext';
-import DrivePanel, { DRIVE_DRAG_TYPE } from './google/DrivePanel';
-import { listChildren, type DriveFile } from './google/drive';
+import { DriveRefreshContext, OpenFolderContext, TrashContext } from './google/DriveContext';
+import DrivePanel, { DRIVE_DRAG_TYPE, loadRoot } from './google/DrivePanel';
+import { AuthError, createFolder, FOLDER_MIME, ForbiddenError, listChildren, trashFile, uploadFile, type DriveFile } from './google/drive';
 import { fetchLatest, infoFromFile } from './google/refresh';
 import { useAuth } from './google/useAuth';
 import Inspector from './Inspector';
@@ -116,6 +116,7 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
   const { screenToFlowPosition, deleteElements, setViewport, fitView } = useReactFlow<BoardNode, BoardEdge>();
   const imageInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
 
   // Guardado automático (medio segundo después del último cambio).
   useEffect(() => {
@@ -308,6 +309,97 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
     setTimeout(() => fitView({ nodes: added.map((n) => ({ id: n.id })), padding: { left: left + 20, top: 80, right: 20, bottom: 20 }, maxZoom: 1, duration: 300 }), 80);
   };
 
+  // --- Crear, subir y mandar a la papelera en Drive ---
+  // Lo nuevo se guarda en la carpeta que estás viendo; en Inicio, en la carpeta raíz ("life").
+  const targetFolder = place.folderId ? { id: place.folderId, name: place.name } : loadRoot();
+  const [busy, setBusy] = useState(false);
+
+  const driveError = (e: unknown, what: string) =>
+    setStatus(
+      e instanceof AuthError
+        ? 'Hay que reconectar con Google (botón Drive)'
+        : e instanceof ForbiddenError
+          ? `Drive no dejó ${what}. Puede que no tengas permiso sobre ese archivo.`
+          : `No se pudo ${what}. Revisa tu conexión.`,
+    );
+
+  /** Pone en el pizarrón algo recién creado en Drive y lo selecciona. */
+  const placeNew = (files: DriveFile[]) => {
+    // Buscar un hueco libre cerca del centro, para no tapar otros íconos.
+    const taken = nodesRef.current.map((n) => ({ x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? ICON_WIDTH, h: n.measured?.height ?? n.height ?? 120 }));
+    const free = (x: number, y: number) => !taken.some((t) => x < t.x + t.w + 10 && x + ICON_WIDTH + 10 > t.x && y < t.y + t.h + 10 && y + 120 > t.y);
+    const c = centerPosition();
+    // Lugares alrededor del centro, del más cercano al más lejano.
+    const spots = Array.from({ length: 121 }, (_, i) => ({ x: c.x + ((i % 11) - 5) * 140, y: c.y + (Math.floor(i / 11) - 5) * 150 })).sort(
+      (a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y),
+    );
+    const spot = () => spots.find((p) => free(p.x, p.y)) ?? c;
+    const added = files.map((f) => {
+      const pos = spot();
+      taken.push({ ...pos, w: ICON_WIDTH, h: 120 });
+      const n = driveNode(f, pos);
+      if (place.folderId) n.data.syncedFrom = place.folderId;
+      return { ...n, selected: files.length === 1 };
+    });
+    setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), ...added]);
+  };
+
+  const newFolder = async () => {
+    if (!targetFolder) return;
+    const name = prompt(`Nombre de la nueva carpeta (dentro de “${targetFolder.name}”):`)?.trim();
+    if (!name) return;
+    setBusy(true);
+    try {
+      placeNew([await createFolder(name, targetFolder.id)]);
+      setStatus(`Carpeta creada en Drive: ${name}`);
+    } catch (e) {
+      driveError(e, 'crear la carpeta');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async (files: File[]) => {
+    if (!targetFolder || !files.length) return;
+    setBusy(true);
+    const done: DriveFile[] = [];
+    try {
+      for (const [i, file] of files.entries()) {
+        setStatus(files.length > 1 ? `Subiendo ${i + 1} de ${files.length}: ${file.name}…` : `Subiendo ${file.name}…`);
+        done.push(await uploadFile(file, targetFolder.id));
+      }
+      setStatus(done.length === 1 ? `Subido a “${targetFolder.name}”` : `Subidos ${done.length} archivos a “${targetFolder.name}”`);
+    } catch (e) {
+      driveError(e, 'subir el archivo');
+    } finally {
+      if (done.length) placeNew(done);
+      // Drive tarda unos segundos en hacer la miniatura: pedirla de nuevo después.
+      if (done.length) setTimeout(() => refreshDrive(done.map((f) => f.id)), 8000);
+      setBusy(false);
+    }
+  };
+
+  const trashNode = useCallback(async (nodeId: string) => {
+    const node = nodesRef.current.find((n) => n.id === nodeId);
+    const d = node?.data.drive;
+    if (!d) return;
+    const folder = d.mimeType === FOLDER_MIME;
+    const ok = confirm(
+      `¿Mandar “${d.name}” a la papelera de Drive?` +
+        (folder ? '\n\nSe va con todo lo que tiene adentro.' : '') +
+        '\n\nPodrás recuperarlo desde la papelera de Drive durante 30 días.',
+    );
+    if (!ok) return;
+    try {
+      await trashFile(d.id);
+      setNodes((ns) => ns.filter((n) => n.id !== nodeId));
+      setEdges((es) => es.filter((e) => e.source !== nodeId && e.target !== nodeId));
+      setStatus(`“${d.name}” está en la papelera de Drive`);
+    } catch (e) {
+      driveError(e, 'mandarlo a la papelera');
+    }
+  }, []);
+
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: uid('e_') }, es)), [setEdges]);
 
   const centerPosition = () => {
@@ -411,6 +503,7 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
   return (
     <DriveRefreshContext.Provider value={refreshOne}>
     <OpenFolderContext.Provider value={onOpenFolder}>
+    <TrashContext.Provider value={trashNode}>
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <ReactFlow<BoardNode, BoardEdge>
         nodes={shownNodes}
@@ -446,6 +539,12 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
         <button className={`btn${driveOpen ? ' on' : ''}`} onClick={() => setDriveOpen((o) => !o)}>
           Drive{auth === 'expired' && hasDriveCards && <span className="dot" title="Hay que reconectar" />}
         </button>
+        {auth === 'signedIn' && targetFolder && (
+          <>
+            <button className="btn" disabled={busy} onClick={newFolder} title={`Crear una carpeta en “${targetFolder.name}”`}>＋ Carpeta</button>
+            <button className="btn" disabled={busy} onClick={() => uploadInput.current?.click()} title={`Subir archivos a “${targetFolder.name}”`}>⇪ Subir</button>
+          </>
+        )}
         {hasSelection && (
           <button className="btn danger" onClick={deleteSelected}>Borrar</button>
         )}
@@ -460,6 +559,16 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
           hidden
           onChange={(e) => {
             if (e.target.files) addImages(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={uploadInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) upload(Array.from(e.target.files));
             e.target.value = '';
           }}
         />
@@ -507,6 +616,7 @@ function Board({ initial, place, path, onNavigate, onOpenFolder, startupMessage 
 
       {status && <div className="toast">{status}</div>}
     </div>
+    </TrashContext.Provider>
     </OpenFolderContext.Provider>
     </DriveRefreshContext.Provider>
   );

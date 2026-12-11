@@ -22,18 +22,45 @@ const FILE_FIELDS = 'id,name,mimeType,thumbnailLink,iconLink,webViewLink,modifie
 export class AuthError extends Error {}
 export class NotFoundError extends Error {}
 
-async function api<T>(path: string, params: Record<string, string> = {}): Promise<T> {
-  const token = accessToken();
-  if (!token) throw new AuthError('Sin sesión');
-  const res = await fetch(`${API}${path}?${new URLSearchParams(params)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+/** Drive dijo que no: por ejemplo, el archivo es de otra persona. */
+export class ForbiddenError extends Error {}
+
+async function check(res: Response): Promise<Response> {
   if (res.status === 401) {
     expireToken();
     throw new AuthError('Sesión vencida');
   }
   if (res.status === 404) throw new NotFoundError('No existe');
+  if (res.status === 403) {
+    const text = await res.text().catch(() => '');
+    // Permiso viejo (solo lectura): hay que volver a conectar.
+    if (/insufficient.*scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(text)) {
+      expireToken();
+      throw new AuthError('Falta el permiso nuevo');
+    }
+    throw new ForbiddenError(text);
+  }
   if (!res.ok) throw new Error(`Drive respondió ${res.status}`);
+  return res;
+}
+
+function token(): string {
+  const t = accessToken();
+  if (!t) throw new AuthError('Sin sesión');
+  return t;
+}
+
+async function api<T>(path: string, params: Record<string, string> = {}, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await check(
+    await fetch(`${API}${path}?${new URLSearchParams(params)}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        Authorization: `Bearer ${token()}`,
+        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    }),
+  );
   return res.json() as Promise<T>;
 }
 
@@ -74,6 +101,40 @@ export async function listChildren(folderId: string): Promise<DriveFile[]> {
 
 export async function getFile(id: string): Promise<DriveFile> {
   return api<DriveFile>(`/files/${encodeURIComponent(id)}`, { fields: FILE_FIELDS });
+}
+
+/** Crea una carpeta dentro de otra. */
+export async function createFolder(name: string, parentId: string): Promise<DriveFile> {
+  return api<DriveFile>('/files', { fields: FILE_FIELDS }, { method: 'POST', body: { name, mimeType: FOLDER_MIME, parents: [parentId] } });
+}
+
+/**
+ * Sube un archivo del dispositivo a una carpeta de Drive.
+ * Se usa la subida "reanudable" de Google: primero se avisa el nombre y la carpeta,
+ * y después se manda el archivo. Así funcionan también fotos y videos grandes.
+ */
+export async function uploadFile(file: File, parentId: string): Promise<DriveFile> {
+  const type = file.type || 'application/octet-stream';
+  const start = await check(
+    await fetch(`https://www.googleapis.com/upload/drive/v3/files?${new URLSearchParams({ uploadType: 'resumable', fields: FILE_FIELDS })}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token()}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': type,
+      },
+      body: JSON.stringify({ name: file.name, parents: [parentId] }),
+    }),
+  );
+  const location = start.headers.get('Location');
+  if (!location) throw new Error('Drive no entregó dirección de subida');
+  const res = await check(await fetch(location, { method: 'PUT', headers: { 'Content-Type': type }, body: file }));
+  return res.json() as Promise<DriveFile>;
+}
+
+/** Manda un archivo o carpeta a la papelera de Drive (se puede recuperar desde ahí por 30 días). */
+export async function trashFile(id: string): Promise<void> {
+  await api(`/files/${encodeURIComponent(id)}`, { fields: 'id' }, { method: 'PATCH', body: { trashed: true } });
 }
 
 /**
