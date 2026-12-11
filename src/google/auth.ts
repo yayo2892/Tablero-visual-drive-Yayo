@@ -9,7 +9,7 @@ import { clientId, redirectUri, SCOPES } from './config';
  * El permiso dura una hora; después basta con tocar "Reconectar".
  */
 
-type Token = { accessToken: string; expiresAt: number };
+type Token = { accessToken: string; expiresAt: number; scopes?: string[] };
 
 const TOKEN_KEY = 'google:token';
 const STATE_KEY = 'google:state';
@@ -34,7 +34,9 @@ function readToken(): Token | undefined {
 /** Permiso vigente (con un minuto de margen), o nada. */
 export function accessToken(): string | undefined {
   const t = readToken();
-  return t && t.expiresAt - 60_000 > Date.now() ? t.accessToken : undefined;
+  // Un permiso de antes (sin los permisos actuales) cuenta como vencido: hay que reconectar.
+  const hasScopes = SCOPES.every((s) => t?.scopes?.includes(s));
+  return t && hasScopes && t.expiresAt - 60_000 > Date.now() ? t.accessToken : undefined;
 }
 
 export type AuthState = 'unconfigured' | 'signedOut' | 'expired' | 'signedIn';
@@ -98,9 +100,9 @@ export function consumeRedirect(): string | undefined {
   const error = p.get('error');
   if (error) return error === 'access_denied' ? 'No se dio permiso a la app en Google.' : `Google respondió: ${error}`;
   const granted = (p.get('scope') ?? '').split(' ');
-  if (!SCOPES.every((s) => granted.includes(s))) return 'Falta marcar el permiso para ver tu Drive. Conecta de nuevo y acéptalo.';
+  if (!SCOPES.every((s) => granted.includes(s))) return 'Falta marcar el permiso para tu Drive. Conecta de nuevo y acéptalo.';
   const accessToken = p.get('access_token')!;
   const expiresIn = Number(p.get('expires_in') ?? '3600');
-  localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken, expiresAt: Date.now() + expiresIn * 1000 } satisfies Token));
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken, expiresAt: Date.now() + expiresIn * 1000, scopes: granted } satisfies Token));
   return 'Conectado con Google';
 }

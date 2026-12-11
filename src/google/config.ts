@@ -7,8 +7,9 @@ export function clientId(): string {
   return localStorage.getItem('google:clientId') || GOOGLE_CLIENT_ID;
 }
 
-// Solo metadatos: nombres, carpetas, miniaturas y enlaces. No lee el contenido.
-export const SCOPES = ['https://www.googleapis.com/auth/drive.metadata.readonly'];
+// Acceso a Drive para crear carpetas, subir archivos y mandar cosas a la papelera.
+// La app no abre ni edita el contenido de los documentos: eso se hace en Google.
+export const SCOPES = ['https://www.googleapis.com/auth/drive'];
 
 /** La dirección de la app, a la que Google vuelve después del inicio de sesión. */
 export function redirectUri(): string {

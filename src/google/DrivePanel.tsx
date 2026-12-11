@@ -11,7 +11,8 @@ export const DRIVE_DRAG_TYPE = 'application/x-tablero-drive';
 
 type Crumb = { id: string; name: string };
 
-function loadRoot(): Crumb | undefined {
+/** La carpeta raíz elegida ("life"), si ya se encontró. */
+export function loadRoot(): Crumb | undefined {
   try {
     return JSON.parse(localStorage.getItem(ROOT_KEY) ?? 'null') ?? undefined;
   } catch {
@@ -82,14 +83,14 @@ export default function DrivePanel({ auth, onAdd, onAddMany, onClose }: Props) {
     if (auth === 'signedOut')
       return (
         <>
-          <p className="muted">Conecta tu cuenta de Google para ver los archivos de tu carpeta “{ROOT_FOLDER_NAME}”. La app solo ve nombres, carpetas y miniaturas, no el contenido.</p>
+          <p className="muted">Conecta tu cuenta de Google para ver los archivos de tu carpeta “{ROOT_FOLDER_NAME}”. La app muestra nombres, carpetas y miniaturas, y puede crear carpetas, subir archivos y mandar a la papelera. No edita tus documentos.</p>
           <button className="btn primary" onClick={signIn}>Conectar con Google</button>
         </>
       );
     if (auth === 'expired')
       return (
         <>
-          <p className="muted">El permiso de Google dura una hora y ya venció. Reconecta para seguir.</p>
+          <p className="muted">El permiso de Google dura una hora y ya venció (o la app necesita un permiso nuevo). Reconecta para seguir.</p>
           <button className="btn primary" onClick={signIn}>Reconectar</button>
         </>
       );
