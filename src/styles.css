@@ -147,7 +147,7 @@ body {
 
 .toast {
   position: absolute;
-  bottom: 24px;
+  bottom: calc(env(safe-area-inset-bottom) + 76px);
   left: 50%;
   transform: translateX(-50%);
   background: #1f2937;
@@ -256,3 +256,14 @@ body {
 .drive-desk .react-flow__handle.h { opacity: 0; }
 .react-flow__node:hover .drive-desk .h, .react-flow__node.selected .drive-desk .h { opacity: 1; }
 @media (pointer: coarse) { .react-flow__node:hover .drive-desk:not(.is-selected) .h { opacity: 0; } }
+
+/* Ruta de carpetas abiertas en el pizarrón */
+.crumbbar {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  max-width: calc(100% - 20px); overflow-x: auto; white-space: nowrap;
+  background: #fff; border-radius: 999px; padding: 4px 12px; z-index: 5;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.12); font-size: 15px;
+}
+.crumbbar .crumb { font-size: 15px; padding: 8px 6px; min-height: 36px; }
+.crumb-sep { color: #9ca3af; margin: 0 2px; }

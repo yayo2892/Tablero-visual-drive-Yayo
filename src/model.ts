@@ -29,8 +29,8 @@ export type DriveInfo = {
   modifiedTime?: string;
   /** Caduca: se vuelve a pedir al abrir la app o si no carga. */
   thumbnailLink?: string;
-  /** ok, en la papelera, o ya no existe (o no hay acceso). */
-  status: 'ok' | 'trashed' | 'missing';
+  /** ok, en la papelera, ya no existe (o no hay acceso), o salió de la carpeta que se está viendo. */
+  status: 'ok' | 'trashed' | 'missing' | 'moved';
   /** Portada propia (id de imagen guardada en el dispositivo). */
   coverImageId?: string;
 };
@@ -41,6 +41,8 @@ export type CardData = {
   fields: Field[];
   /** Solo en tarjetas de Drive. */
   drive?: DriveInfo;
+  /** Carpeta de Drive de la que se trajo sola al abrir su pizarrón. */
+  syncedFrom?: string;
   /** Cómo se ve en el pizarrón: ícono con nombre (como un escritorio) o tarjeta grande. */
   display?: 'icon' | 'card';
   /** Ícono propio. Reservado para la etapa 5 (biblioteca de íconos o imagen convertida). */
@@ -103,3 +105,16 @@ export const DEFAULT_SIZE: Record<CardKind, { width: number; height?: number }> 
 /** Ancho del elemento de Drive según cómo se muestra. */
 export const ICON_WIDTH = 120;
 export const driveWidth = (d: CardData) => (d.display === 'icon' ? ICON_WIDTH : DEFAULT_SIZE.drive.width);
+
+/** Texto del estado de un archivo de Drive, o nada si está bien. */
+export function driveStatusText(status: DriveInfo['status'], short = false): string | undefined {
+  switch (status) {
+    case 'trashed':
+      return short ? 'En la papelera' : 'En la papelera de Drive';
+    case 'missing':
+      return short ? 'Ya no está' : 'Ya no está en Drive (borrado o sin acceso)';
+    case 'moved':
+      return short ? 'Se movió' : 'Ya no está en esta carpeta';
+  }
+  return undefined;
+}

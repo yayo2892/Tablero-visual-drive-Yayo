@@ -3,15 +3,27 @@ import type { BoardFile } from './model';
 
 // Todo se guarda en IndexedDB, la base de datos del navegador.
 // Aguanta mucho más que localStorage (importante para las imágenes).
-const BOARD_KEY = 'board:main';
+// Hay un pizarrón principal y uno por cada carpeta de Drive que se abre.
+export const MAIN_BOARD = 'board:main';
+export const folderBoardKey = (folderId: string) => `board:folder:${folderId}`;
 const IMG_PREFIX = 'img:';
 
-export async function loadBoard(): Promise<BoardFile | undefined> {
-  return get<BoardFile>(BOARD_KEY);
+export async function loadBoard(key = MAIN_BOARD): Promise<BoardFile | undefined> {
+  return get<BoardFile>(key);
 }
 
-export async function saveBoard(board: BoardFile): Promise<void> {
-  await set(BOARD_KEY, board);
+export async function saveBoard(key: string, board: BoardFile): Promise<void> {
+  await set(key, board);
+}
+
+/** Todos los pizarrones guardados (para no borrar imágenes que usa otro). */
+export async function loadAllBoards(): Promise<BoardFile[]> {
+  const out: BoardFile[] = [];
+  for (const k of await keys()) if (typeof k === 'string' && k.startsWith('board:')) {
+    const b = await get<BoardFile>(k);
+    if (b) out.push(b);
+  }
+  return out;
 }
 
 export async function saveImage(id: string, blob: Blob): Promise<void> {
