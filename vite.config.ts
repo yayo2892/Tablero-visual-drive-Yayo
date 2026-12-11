@@ -4,11 +4,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 // La app se publica en https://yayo2892.github.io/Tablero-visual-drive-Yayo/
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
   base: '/Tablero-visual-drive-Yayo/',
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Tablero visual',

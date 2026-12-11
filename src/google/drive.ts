@@ -13,9 +13,11 @@ export type DriveFile = {
   modifiedTime?: string;
   trashed?: boolean;
   parents?: string[];
+  /** Si es un acceso directo: a qué apunta. */
+  shortcutDetails?: { targetId?: string; targetMimeType?: string };
 };
 
-const FILE_FIELDS = 'id,name,mimeType,thumbnailLink,iconLink,webViewLink,modifiedTime,trashed,parents';
+const FILE_FIELDS = 'id,name,mimeType,thumbnailLink,iconLink,webViewLink,modifiedTime,trashed,parents,shortcutDetails';
 
 export class AuthError extends Error {}
 export class NotFoundError extends Error {}
@@ -84,6 +86,15 @@ export async function fetchThumbnail(link: string): Promise<Blob> {
   const res = await fetch(link, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`Miniatura ${res.status}`);
   return res.blob();
+}
+
+export const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
+
+/** Si es carpeta (o acceso directo a carpeta), el id de la carpeta a abrir. */
+export function folderTarget(f: { id: string; mimeType: string; shortcutTargetId?: string; shortcutTargetMime?: string }): string | undefined {
+  if (f.mimeType === FOLDER_MIME) return f.id;
+  if (f.mimeType === SHORTCUT_MIME && f.shortcutTargetMime === FOLDER_MIME) return f.shortcutTargetId;
+  return undefined;
 }
 
 /** Nombre amable del tipo de archivo. */

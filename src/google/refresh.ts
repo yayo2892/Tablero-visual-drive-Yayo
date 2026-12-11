@@ -10,6 +10,8 @@ export function infoFromFile(f: DriveFile, prev?: DriveInfo): DriveInfo {
     webViewLink: f.webViewLink,
     modifiedTime: f.modifiedTime,
     thumbnailLink: f.thumbnailLink,
+    shortcutTargetId: f.shortcutDetails?.targetId,
+    shortcutTargetMime: f.shortcutDetails?.targetMimeType,
     status: f.trashed ? 'trashed' : 'ok',
     coverImageId: prev?.coverImageId,
   };

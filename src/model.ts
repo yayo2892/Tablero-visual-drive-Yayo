@@ -27,6 +27,9 @@ export type DriveInfo = {
   iconLink?: string;
   webViewLink?: string;
   modifiedTime?: string;
+  /** Accesos directos: a qué apuntan. */
+  shortcutTargetId?: string;
+  shortcutTargetMime?: string;
   /** Caduca: se vuelve a pedir al abrir la app o si no carga. */
   thumbnailLink?: string;
   /** ok, en la papelera, ya no existe (o no hay acceso), o salió de la carpeta que se está viendo. */

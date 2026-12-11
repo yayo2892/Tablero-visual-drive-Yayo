@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { signedInEmail, signIn, signOut, type AuthState } from './auth';
-import { AuthError, FOLDER_MIME, findFolders, kindLabel, listChildren, type DriveFile } from './drive';
+import { AuthError, FOLDER_MIME, folderTarget, findFolders, kindLabel, listChildren, type DriveFile } from './drive';
 import { DriveIcon } from './DriveThumb';
 
 /** Nombre de la carpeta raíz del tablero. Solo se muestra lo que está dentro de ella. */
@@ -144,7 +144,8 @@ export default function DrivePanel({ auth, onAdd, onAddMany, onClose }: Props) {
         {items?.length === 0 && <p className="muted">Carpeta vacía.</p>}
         <ul className="drive-list">
           {items?.map((f) => {
-            const isFolder = f.mimeType === FOLDER_MIME;
+            const target = folderTarget({ ...f, shortcutTargetId: f.shortcutDetails?.targetId, shortcutTargetMime: f.shortcutDetails?.targetMimeType });
+            const isFolder = !!target;
             return (
               <li key={f.id}>
                 <button
@@ -154,7 +155,7 @@ export default function DrivePanel({ auth, onAdd, onAddMany, onClose }: Props) {
                     e.dataTransfer.setData(DRIVE_DRAG_TYPE, JSON.stringify(f));
                     e.dataTransfer.effectAllowed = 'copy';
                   }}
-                  onClick={() => (isFolder ? setPath([...path, { id: f.id, name: f.name }]) : onAdd(f))}
+                  onClick={() => (target ? setPath([...path, { id: target, name: f.name }]) : onAdd(f))}
                   title={isFolder ? 'Abrir carpeta' : 'Agregar al tablero'}
                 >
                   <DriveIcon mimeType={f.mimeType} iconLink={f.iconLink} />
@@ -184,7 +185,7 @@ export default function DrivePanel({ auth, onAdd, onAddMany, onClose }: Props) {
       <div className="drive-body">{body()}</div>
       {auth !== 'unconfigured' && auth !== 'signedOut' && (
         <footer className="drive-foot">
-          <span className="muted">{email ?? ''}</span>
+          <span className="muted">{email ?? ''} · versión {__BUILD__}</span>
           <button
             className="btn small"
             onClick={() => {
