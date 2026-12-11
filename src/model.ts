@@ -17,12 +17,30 @@ export type Field = {
   value: string | string[];
 };
 
-export type CardKind = 'note' | 'card' | 'image';
+export type CardKind = 'note' | 'card' | 'image' | 'drive';
+
+/** Lo que el tablero recuerda de un archivo o carpeta de Drive. Drive es la fuente real. */
+export type DriveInfo = {
+  id: string;
+  name: string;
+  mimeType: string;
+  iconLink?: string;
+  webViewLink?: string;
+  modifiedTime?: string;
+  /** Caduca: se vuelve a pedir al abrir la app o si no carga. */
+  thumbnailLink?: string;
+  /** ok, en la papelera, o ya no existe (o no hay acceso). */
+  status: 'ok' | 'trashed' | 'missing';
+  /** Portada propia (id de imagen guardada en el dispositivo). */
+  coverImageId?: string;
+};
 
 export type CardData = {
   kind: CardKind;
   color: string;
   fields: Field[];
+  /** Solo en tarjetas de Drive. */
+  drive?: DriveInfo;
   /** Reservado para la etapa 4 (plantillas). */
   templateId?: string;
 };
@@ -56,6 +74,8 @@ export function newField(type: FieldType, label = FIELD_LABELS[type], value?: Fi
 
 export function newCardData(kind: CardKind, imageId?: string): CardData {
   switch (kind) {
+    case 'drive':
+      return { kind, color: '#ffffff', fields: [] };
     case 'note':
       return { kind, color: COLORS[0], fields: [newField('longtext', 'Nota')] };
     case 'image':
@@ -73,4 +93,5 @@ export const DEFAULT_SIZE: Record<CardKind, { width: number; height?: number }> 
   note: { width: 200, height: 160 },
   card: { width: 240 },
   image: { width: 260 },
+  drive: { width: 240 },
 };

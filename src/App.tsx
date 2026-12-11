@@ -15,6 +15,11 @@ import {
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import BoardNodeView from './BoardNodeView';
+import { DriveRefreshContext } from './google/DriveContext';
+import DrivePanel from './google/DrivePanel';
+import type { DriveFile } from './google/drive';
+import { fetchLatest, infoFromFile } from './google/refresh';
+import { useAuth } from './google/useAuth';
 import Inspector from './Inspector';
 import { DEFAULT_SIZE, newCardData, uid, type BoardEdge, type BoardFile, type BoardNode, type CardData, type CardKind } from './model';
 import {
@@ -72,16 +77,21 @@ function clean(nodes: BoardNode[], edges: BoardEdge[], viewport?: Viewport): Boa
 
 function imageIds(nodes: BoardNode[]): Set<string> {
   const ids = new Set<string>();
-  for (const n of nodes) for (const f of n.data.fields) if (f.type === 'image' && f.value) ids.add(f.value as string);
+  for (const n of nodes) {
+    for (const f of n.data.fields) if (f.type === 'image' && f.value) ids.add(f.value as string);
+    if (n.data.drive?.coverImageId) ids.add(n.data.drive.coverImageId);
+  }
   return ids;
 }
 
-function Board({ initial }: { initial: BoardFile }) {
+function Board({ initial, startupMessage }: { initial: BoardFile; startupMessage?: string }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<BoardEdge>(initial.edges);
   const viewport = useRef<Viewport | undefined>(initial.viewport);
   const [saveTick, setSaveTick] = useState(0);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(startupMessage ?? '');
+  const auth = useAuth();
+  const [driveOpen, setDriveOpen] = useState(() => !!startupMessage || location.hash === '#drive');
   // El panel minimizado se queda así aunque selecciones otra cosa.
   const [panelMinimized, setPanelMinimized] = useState(false);
   const { screenToFlowPosition, deleteElements, setViewport, fitView } = useReactFlow<BoardNode, BoardEdge>();
@@ -157,10 +167,71 @@ function Board({ initial }: { initial: BoardFile }) {
     [nodes, drop],
   );
 
+  // --- Drive ---
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const lastRefresh = useRef(0);
+  const hasDriveCards = nodes.some((n) => n.data.drive);
+
+  const applyLatest = (latest: Map<string, DriveFile | 'missing'>) =>
+    setNodes((ns) =>
+      ns.map((n) => {
+        const d = n.data.drive;
+        const f = d && latest.get(d.id);
+        if (!d || !f) return n;
+        const drive = f === 'missing' ? { ...d, status: 'missing' as const, thumbnailLink: undefined } : infoFromFile(f, d);
+        return { ...n, data: { ...n.data, drive } };
+      }),
+    );
+
+  const refreshDrive = useCallback(async (only?: string[]) => {
+    const ids = only ?? nodesRef.current.flatMap((n) => (n.data.drive ? [n.data.drive.id] : []));
+    if (!ids.length) return;
+    if (!only) lastRefresh.current = Date.now();
+    try {
+      applyLatest(await fetchLatest(ids));
+    } catch {
+      /* sesión vencida: el botón Drive lo indica */
+    }
+  }, []);
+  const refreshOne = useCallback((id: string) => void refreshDrive([id]), [refreshDrive]);
+
+  // Al abrir la app, al conectar y al volver a ella (si pasaron 2 minutos).
+  useEffect(() => {
+    if (auth !== 'signedIn') return;
+    refreshDrive();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefresh.current > 120_000) refreshDrive();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [auth, refreshDrive]);
+
+  const addDriveFile = (file: DriveFile) => {
+    const existing = nodesRef.current.find((n) => n.data.drive?.id === file.id);
+    if (existing) {
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === existing.id })));
+      setStatus('Ese archivo ya está en el tablero');
+      return;
+    }
+    const node: BoardNode = {
+      id: uid('n_'),
+      type: 'board',
+      position: centerPosition(),
+      data: { ...newCardData('drive'), drive: infoFromFile(file) },
+      ...DEFAULT_SIZE.drive,
+    };
+    setNodes((ns) => [...ns, node]);
+    if (!file.webViewLink) refreshDrive([file.id]);
+    setStatus(`Agregado: ${file.name}`);
+  };
+
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: uid('e_') }, es)), [setEdges]);
 
   const centerPosition = () => {
-    const p = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    // Con el panel de Drive abierto (a la izquierda), centrar en el espacio que queda libre.
+    const left = driveOpen && window.innerWidth > 640 ? 340 : 0;
+    const p = screenToFlowPosition({ x: left + (window.innerWidth - left) / 2, y: window.innerHeight / 2 });
     const jitter = () => Math.round((Math.random() - 0.5) * 60);
     return { x: p.x - 110 + jitter(), y: p.y - 80 + jitter() };
   };
@@ -242,6 +313,7 @@ function Board({ initial }: { initial: BoardFile }) {
   }, [status]);
 
   return (
+    <DriveRefreshContext.Provider value={refreshOne}>
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <ReactFlow<BoardNode, BoardEdge>
         nodes={shownNodes}
@@ -274,6 +346,9 @@ function Board({ initial }: { initial: BoardFile }) {
         <button className="btn" onClick={() => addNode('note')}>＋ Nota</button>
         <button className="btn" onClick={() => addNode('card')}>＋ Tarjeta</button>
         <button className="btn" onClick={() => imageInput.current?.click()}>＋ Imagen</button>
+        <button className={`btn${driveOpen ? ' on' : ''}`} onClick={() => setDriveOpen((o) => !o)}>
+          Drive{auth === 'expired' && hasDriveCards && <span className="dot" title="Hay que reconectar" />}
+        </button>
         {hasSelection && (
           <button className="btn danger" onClick={deleteSelected}>Borrar</button>
         )}
@@ -317,12 +392,15 @@ function Board({ initial }: { initial: BoardFile }) {
         />
       )}
 
+      {driveOpen && <DrivePanel auth={auth} onAdd={addDriveFile} onClose={() => setDriveOpen(false)} />}
+
       {status && <div className="toast">{status}</div>}
     </div>
+    </DriveRefreshContext.Provider>
   );
 }
 
-export default function App() {
+export default function App({ startupMessage }: { startupMessage?: string }) {
   const [initial, setInitial] = useState<BoardFile>();
 
   useEffect(() => {
@@ -339,7 +417,7 @@ export default function App() {
   if (!initial) return <div className="loading">Cargando…</div>;
   return (
     <ReactFlowProvider>
-      <Board initial={initial} />
+      <Board initial={initial} startupMessage={startupMessage} />
     </ReactFlowProvider>
   );
 }

@@ -1,6 +1,9 @@
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
-import type { BoardNode, Field } from './model';
+import DriveThumb, { DriveIcon } from './google/DriveThumb';
+import { useDriveRefresh } from './google/DriveContext';
+import { kindLabel, openLink } from './google/drive';
+import type { BoardNode, DriveInfo, Field } from './model';
 import { useImageUrl } from './useImageUrl';
 
 function ImageField({ id }: { id: string }) {
@@ -41,6 +44,39 @@ function FieldView({ field, first }: { field: Field; first: boolean }) {
   }
 }
 
+const dateFmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function DriveCard({ info }: { info: DriveInfo }) {
+  const refresh = useDriveRefresh();
+  const gone = info.status !== 'ok';
+  return (
+    <div className={`drive-card${gone ? ' is-gone' : ''}`}>
+      <div className="drive-cover">
+        {info.coverImageId ? (
+          <ImageField id={info.coverImageId} />
+        ) : (
+          <DriveThumb fileId={info.id} link={info.thumbnailLink} mimeType={info.mimeType} iconLink={info.iconLink} onStale={refresh} />
+        )}
+      </div>
+      <div className="drive-name">
+        <DriveIcon mimeType={info.mimeType} iconLink={info.iconLink} />
+        <span>{info.name}</span>
+      </div>
+      <div className="drive-meta">
+        {kindLabel(info.mimeType)}
+        {info.modifiedTime ? ` · ${dateFmt.format(new Date(info.modifiedTime))}` : ''}
+      </div>
+      {info.status === 'trashed' && <div className="drive-warn">En la papelera de Drive</div>}
+      {info.status === 'missing' && <div className="drive-warn">Ya no está en Drive (borrado o sin acceso)</div>}
+      {!gone && (
+        <a className="card-link nodrag" href={openLink(info)} target="_blank" rel="noreferrer">
+          Abrir en Drive ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
 function BoardNodeView({ data, selected }: NodeProps<BoardNode>) {
   const empty = data.fields.every((f) => (Array.isArray(f.value) ? f.value.length === 0 : !f.value));
   const firstText = data.fields.find((f) => f.type === 'text');
@@ -51,7 +87,10 @@ function BoardNodeView({ data, selected }: NodeProps<BoardNode>) {
         <Handle key={p} id={p} type="source" position={Position[p]} className="h" />
       ))}
       <div className="card-body">
-        {empty && data.kind !== 'image' ? (
+        {data.drive && <DriveCard info={data.drive} />}
+        {data.kind === 'drive' ? (
+          data.fields.map((f) => <FieldView key={f.id} field={f} first={false} />)
+        ) : empty && data.kind !== 'image' ? (
           <div className="card-placeholder">{data.kind === 'note' ? 'Nota vacía' : 'Tarjeta vacía'}</div>
         ) : (
           data.fields.map((f) => <FieldView key={f.id} field={f} first={f === firstText} />)
